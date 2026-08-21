@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 import structlog
 from fastapi.testclient import TestClient
 
+from knowledge_service.db import PgvectorUnavailableError
 from knowledge_service.dependencies import get_database_check
 from knowledge_service.main import create_app
 
@@ -21,13 +22,17 @@ async def _unhealthy() -> bool:
     raise ConnectionError("database unreachable")
 
 
+async def _pgvector_unavailable() -> bool:
+    raise PgvectorUnavailableError("pgvector extension is not enabled")
+
+
 def test_healthz_reports_ok_when_the_database_is_reachable() -> None:
     client = _client_with_db_check(_healthy)
 
     response = client.get("/healthz")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "database": "ok"}
+    assert response.json() == {"status": "ok", "database": "ok", "pgvector": "ok"}
 
 
 def test_healthz_reports_unavailable_when_the_database_is_unreachable() -> None:
@@ -37,6 +42,15 @@ def test_healthz_reports_unavailable_when_the_database_is_unreachable() -> None:
 
     assert response.status_code == 503
     assert response.json()["status"] == "unhealthy"
+
+
+def test_healthz_reports_pgvector_when_the_extension_is_unavailable() -> None:
+    client = _client_with_db_check(_pgvector_unavailable)
+
+    response = client.get("/healthz")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "unhealthy", "database": "ok", "pgvector": "unavailable"}
 
 
 def test_healthz_response_carries_a_correlation_id_header() -> None:

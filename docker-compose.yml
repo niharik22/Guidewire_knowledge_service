@@ -9,8 +9,13 @@ services:
       - "5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/01-enable-pgvector.sql:/docker-entrypoint-initdb.d/01-enable-pgvector.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U knowledge"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U knowledge -d knowledge && psql -U knowledge -d knowledge -tAc \"SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')\" | grep -qx t",
+        ]
       interval: 5s
       timeout: 5s
       retries: 5
