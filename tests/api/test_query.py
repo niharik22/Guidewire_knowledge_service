@@ -9,7 +9,7 @@ from knowledge_service.main import create_app
 FIXTURE = str(Path(__file__).parent.parent / "fixtures" / "sample.pdf")
 
 
-async def _seeded_client() -> AsyncClient:
+async def _seeded_client(canonical_root: Path) -> AsyncClient:
     # A real asyncpg connection pool is bound to the event loop it was created in, so setup
     # (ensure_schema/ingest) and requests must share one loop: httpx's ASGI transport runs the
     # app in-process on the test's own loop, unlike TestClient's separate portal thread.
@@ -23,14 +23,15 @@ async def _seeded_client() -> AsyncClient:
         FIXTURE,
         product="PolicyCenter",
         document_type="Config",
+        canonical_root=canonical_root,
         embedding_client=app.state.embedding_client,
         vector_store=app.state.vector_store,
     )
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
-async def test_query_returns_a_cited_result_from_the_ingested_pdf() -> None:
-    async with await _seeded_client() as client:
+async def test_query_returns_a_cited_result_from_the_ingested_pdf(tmp_path: Path) -> None:
+    async with await _seeded_client(tmp_path / "canonical-documents") as client:
         response = await client.post(
             "/v1/knowledge/query",
             json={"question": "How do workflows route activities in PolicyCenter?"},
@@ -58,8 +59,8 @@ async def test_query_returns_a_cited_result_from_the_ingested_pdf() -> None:
     assert body["warnings"] == []
 
 
-async def test_query_returns_the_full_chunk_text_not_a_snippet() -> None:
-    async with await _seeded_client() as client:
+async def test_query_returns_the_full_chunk_text_not_a_snippet(tmp_path: Path) -> None:
+    async with await _seeded_client(tmp_path / "canonical-documents") as client:
         response = await client.post(
             "/v1/knowledge/query",
             json={"question": "Product Model configuration", "max_results": 3},

@@ -7,6 +7,8 @@ def test_defaults_are_sensible() -> None:
     assert settings.embedding_provider == "fake"
     assert settings.llm_provider == "fake"
     assert settings.synthesis_enabled is True
+    assert settings.canonical_documents_root == "canonical-documents"
+    assert settings.document_type_mapping["Config"] == "Config"
 
 
 def test_reads_provider_selection_and_kill_switch_from_environment(monkeypatch) -> None:  # type: ignore[no-untyped-def]

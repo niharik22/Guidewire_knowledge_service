@@ -1,13 +1,14 @@
+import shutil
 from pathlib import Path
 
 from knowledge_service.embeddings.fake import FakeEmbeddingClient
-from knowledge_service.ingestion.pipeline import ingest_pdf
+from knowledge_service.ingestion.pipeline import ingest_pdf, ingest_product_root
 from knowledge_service.vector_store.fake import InMemoryVectorStore
 
 FIXTURE = str(Path(__file__).parent.parent / "fixtures" / "sample.pdf")
 
 
-async def test_ingest_pdf_writes_chunks_with_full_metadata_to_the_vector_store() -> None:
+async def test_ingest_pdf_writes_chunks_with_full_metadata_to_the_vector_store(tmp_path: Path) -> None:
     store = InMemoryVectorStore()
     embeddings = FakeEmbeddingClient()
 
@@ -15,6 +16,7 @@ async def test_ingest_pdf_writes_chunks_with_full_metadata_to_the_vector_store()
         FIXTURE,
         product="PolicyCenter",
         document_type="Config",
+        canonical_root=tmp_path / "canonical-documents",
         embedding_client=embeddings,
         vector_store=store,
     )
@@ -34,7 +36,7 @@ async def test_ingest_pdf_writes_chunks_with_full_metadata_to_the_vector_store()
     assert record.embedding
 
 
-async def test_ingest_pdf_stores_chunks_retrievable_by_their_own_text() -> None:
+async def test_ingest_pdf_stores_chunks_retrievable_by_their_own_text(tmp_path: Path) -> None:
     # FakeEmbeddingClient is deterministic (same text -> same vector) but not semantic, so
     # this proves the pipeline's embed-then-store wiring, not real similarity ranking.
     store = InMemoryVectorStore()
@@ -44,6 +46,7 @@ async def test_ingest_pdf_stores_chunks_retrievable_by_their_own_text() -> None:
         FIXTURE,
         product="PolicyCenter",
         document_type="Config",
+        canonical_root=tmp_path / "canonical-documents",
         embedding_client=embeddings,
         vector_store=store,
     )
@@ -53,3 +56,69 @@ async def test_ingest_pdf_stores_chunks_retrievable_by_their_own_text() -> None:
     [top_match] = await store.query(question_embedding, max_results=1)
 
     assert top_match.record.chunk_id == page_three_chunk.chunk_id
+
+
+async def test_ingest_product_root_uses_canonical_artifacts_before_embedding(tmp_path: Path) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    pdf = product_root / "Config" / "guide.pdf"
+    pdf.parent.mkdir(parents=True)
+    shutil.copyfile(FIXTURE, pdf)
+    markdown = product_root / "Config" / "Schema Editor" / "extensions.md"
+    markdown.parent.mkdir()
+    markdown.write_text("# Extensions\n\nUse extension bundles.\n")
+    integration_markdown = product_root / "Integ" / "guides" / "webhooks.md"
+    integration_markdown.parent.mkdir(parents=True)
+    integration_markdown.write_text("# Webhooks\n\nSubscribe to integration events.\n")
+    canonical_root = tmp_path / "canonical-documents"
+    store = InMemoryVectorStore()
+    embeddings = FakeEmbeddingClient()
+
+    summary = await ingest_product_root(
+        product_root,
+        canonical_root=canonical_root,
+        document_type_mapping={"Config": "configuration", "Integ": "integration"},
+        embedding_client=embeddings,
+        vector_store=store,
+    )
+
+    assert summary.documents_ingested == 3
+    assert summary.chunks_written == len(store._records)
+    assert (canonical_root / "Config" / "guide.pdf.md").is_file()
+    assert (canonical_root / "Config" / "Schema Editor" / "extensions.md").is_file()
+    assert (canonical_root / "Integ" / "guides" / "webhooks.md").is_file()
+    assert {record.product for record in store._records.values()} == {"PolicyCenter"}
+    assert {record.document_type for record in store._records.values()} == {"configuration", "integration"}
+    assert all(str(product_root) in record.source_path for record in store._records.values())
+    [question_embedding] = await embeddings.embed(["How are integration events delivered?"])
+    matches = await store.query(question_embedding, max_results=8)
+    assert {match.record.document_type for match in matches} == {"configuration", "integration"}
+
+
+async def test_reingesting_uses_an_existing_artifact_without_reparsing_the_pdf(tmp_path: Path) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    pdf = product_root / "Config" / "guide.pdf"
+    pdf.parent.mkdir(parents=True)
+    shutil.copyfile(FIXTURE, pdf)
+    canonical_root = tmp_path / "canonical-documents"
+    mapping = {"Config": "configuration"}
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=canonical_root,
+        document_type_mapping=mapping,
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=InMemoryVectorStore(),
+    )
+    pdf.write_text("this is no longer a parseable PDF")
+    store = InMemoryVectorStore()
+
+    summary = await ingest_product_root(
+        product_root,
+        canonical_root=canonical_root,
+        document_type_mapping=mapping,
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=store,
+    )
+
+    assert summary.documents_ingested == 1
+    assert summary.chunks_written == len(store._records)

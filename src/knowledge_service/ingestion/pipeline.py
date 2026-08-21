@@ -1,10 +1,24 @@
 import hashlib
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..embeddings.client import EmbeddingClient
 from ..vector_store.store import VectorRecord, VectorStore
+from .canonical_documents import (
+    canonical_artifact_path,
+    materialize_markdown,
+    materialize_pdf,
+)
 from .chunker import chunk_document
-from .pdf_parser import parse_pdf
+from .crawler import SourceDocument, discover_documents
+from .markdown_parser import parse_markdown
+from .pdf_parser import ParsedDocument
+
+
+@dataclass(frozen=True)
+class IngestionSummary:
+    documents_ingested: int
+    chunks_written: int
 
 
 async def ingest_pdf(
@@ -12,12 +26,97 @@ async def ingest_pdf(
     *,
     product: str,
     document_type: str,
+    canonical_root: Path,
     embedding_client: EmbeddingClient,
     vector_store: VectorStore,
 ) -> int:
-    """Parses, chunks, embeds, and stores one PDF. Returns the number of chunks written."""
-    parsed = parse_pdf(path)
-    resolved_path = str(Path(path).resolve())
+    """Ingest one PDF through its persisted canonical Markdown artifact."""
+    source_path = Path(path)
+    product_root = source_path.parent
+    artifact = canonical_artifact_path(source_path, product_root, canonical_root)
+    if not artifact.exists():
+        materialize_pdf(
+            source_path,
+            product_root=product_root,
+            canonical_root=canonical_root,
+        )
+    return await _ingest_parsed_document(
+        parse_markdown(artifact),
+        source_path=source_path,
+        product=product,
+        document_type=document_type,
+        embedding_client=embedding_client,
+        vector_store=vector_store,
+    )
+
+
+async def ingest_product_root(
+    product_root: Path,
+    *,
+    canonical_root: Path,
+    document_type_mapping: dict[str, str],
+    embedding_client: EmbeddingClient,
+    vector_store: VectorStore,
+) -> IngestionSummary:
+    """Ingest a product corpus through its persisted canonical Markdown artifacts."""
+    documents = discover_documents(product_root, document_type_mapping=document_type_mapping)
+    chunks_written = 0
+    for document in documents:
+        chunks_written += await _ingest_source_document(
+            document,
+            product_root=product_root,
+            canonical_root=canonical_root,
+            embedding_client=embedding_client,
+            vector_store=vector_store,
+        )
+    return IngestionSummary(
+        documents_ingested=len(documents),
+        chunks_written=chunks_written,
+    )
+
+
+async def _ingest_source_document(
+    document: SourceDocument,
+    *,
+    product_root: Path,
+    canonical_root: Path,
+    embedding_client: EmbeddingClient,
+    vector_store: VectorStore,
+) -> int:
+    artifact = canonical_artifact_path(document.path, product_root, canonical_root)
+    if not artifact.exists():
+        if document.path.suffix.lower() == ".pdf":
+            materialize_pdf(
+                document.path,
+                product_root=product_root,
+                canonical_root=canonical_root,
+            )
+        else:
+            materialize_markdown(
+                document.path,
+                product_root=product_root,
+                canonical_root=canonical_root,
+            )
+    return await _ingest_parsed_document(
+        parse_markdown(artifact),
+        source_path=document.path,
+        product=document.product,
+        document_type=document.document_type,
+        embedding_client=embedding_client,
+        vector_store=vector_store,
+    )
+
+
+async def _ingest_parsed_document(
+    parsed: ParsedDocument,
+    *,
+    source_path: Path,
+    product: str,
+    document_type: str,
+    embedding_client: EmbeddingClient,
+    vector_store: VectorStore,
+) -> int:
+    resolved_path = str(source_path.resolve())
     document_id = hashlib.sha256(resolved_path.encode()).hexdigest()
 
     chunks = chunk_document(

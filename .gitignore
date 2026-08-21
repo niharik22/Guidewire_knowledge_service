@@ -40,3 +40,6 @@ postgres-data/
 
 # Source documentation corpus (large binary PDFs; not part of the codebase)
 GuidewireCloudDocs/
+
+# Generated, re-embeddable Markdown artifacts; raw source files remain untouched
+canonical-documents/
