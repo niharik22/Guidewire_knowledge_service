@@ -83,9 +83,9 @@ async def test_ingest_product_root_uses_canonical_artifacts_before_embedding(tmp
 
     assert summary.documents_ingested == 3
     assert summary.chunks_written == len(store._records)
-    assert (canonical_root / "Config" / "guide.pdf.md").is_file()
-    assert (canonical_root / "Config" / "Schema Editor" / "extensions.md").is_file()
-    assert (canonical_root / "Integ" / "guides" / "webhooks.md").is_file()
+    assert (canonical_root / "PolicyCenter" / "Config" / "guide.pdf.md").is_file()
+    assert (canonical_root / "PolicyCenter" / "Config" / "Schema Editor" / "extensions.md").is_file()
+    assert (canonical_root / "PolicyCenter" / "Integ" / "guides" / "webhooks.md").is_file()
     assert {record.product for record in store._records.values()} == {"PolicyCenter"}
     assert {record.document_type for record in store._records.values()} == {"configuration", "integration"}
     assert all(str(product_root) in record.source_path for record in store._records.values())
@@ -116,9 +116,42 @@ async def test_reingesting_uses_an_existing_artifact_without_reparsing_the_pdf(t
         product_root,
         canonical_root=canonical_root,
         document_type_mapping=mapping,
+        reuse_existing_artifacts=True,
         embedding_client=FakeEmbeddingClient(),
         vector_store=store,
     )
 
     assert summary.documents_ingested == 1
     assert summary.chunks_written == len(store._records)
+
+
+async def test_reingesting_a_changed_source_refreshes_its_canonical_artifact(tmp_path: Path) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    markdown = product_root / "Config" / "guide.md"
+    markdown.parent.mkdir(parents=True)
+    markdown.write_text("# Guide\n\nOld configuration text.\n")
+    canonical_root = tmp_path / "canonical-documents"
+    mapping = {"Config": "configuration"}
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=canonical_root,
+        document_type_mapping=mapping,
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=InMemoryVectorStore(),
+    )
+    markdown.write_text("# Guide\n\nUpdated configuration text.\n")
+    store = InMemoryVectorStore()
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=canonical_root,
+        document_type_mapping=mapping,
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=store,
+    )
+
+    assert "Updated configuration text." in (
+        canonical_root / "PolicyCenter" / "Config" / "guide.md"
+    ).read_text()
+    assert {record.text for record in store._records.values()} == {"Updated configuration text."}

@@ -44,7 +44,11 @@ def canonical_artifact_path(source_path: Path, product_root: Path, canonical_roo
         if relative_source.suffix.lower() == ".md"
         else f"{relative_source.name}.md"
     )
-    return canonical_root / relative_source.parent / artifact_name
+    return canonical_root / product_root.resolve().name / relative_source.parent / artifact_name
+
+
+def source_checksum(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _render_pdf(parsed: ParsedDocument) -> str:
@@ -69,4 +73,4 @@ def _render_pdf(parsed: ParsedDocument) -> str:
 
 
 def _checksum(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return source_checksum(path)

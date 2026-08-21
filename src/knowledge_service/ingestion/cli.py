@@ -14,7 +14,9 @@ from .pipeline import ingest_product_root
 logger = structlog.get_logger(__name__)
 
 
-async def _run(product_root: str, canonical_root: str | None) -> None:
+async def _run(
+    product_root: str, canonical_root: str | None, reuse_existing_artifacts: bool
+) -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
     bind_correlation_id()
@@ -31,6 +33,7 @@ async def _run(product_root: str, canonical_root: str | None) -> None:
         root,
         canonical_root=artifact_root,
         document_type_mapping=settings.document_type_mapping,
+        reuse_existing_artifacts=reuse_existing_artifacts,
         embedding_client=embedding_client,
         vector_store=vector_store,
     )
@@ -49,8 +52,13 @@ def main() -> None:
         "--canonical-root",
         help="Directory for generated canonical Markdown (default: CANONICAL_DOCUMENTS_ROOT)",
     )
+    parser.add_argument(
+        "--reuse-existing-artifacts",
+        action="store_true",
+        help="Re-embed existing canonical Markdown without reading raw document contents",
+    )
     args = parser.parse_args()
-    asyncio.run(_run(args.product_root, args.canonical_root))
+    asyncio.run(_run(args.product_root, args.canonical_root, args.reuse_existing_artifacts))
 
 
 if __name__ == "__main__":

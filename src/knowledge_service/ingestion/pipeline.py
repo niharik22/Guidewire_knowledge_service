@@ -8,6 +8,7 @@ from .canonical_documents import (
     canonical_artifact_path,
     materialize_markdown,
     materialize_pdf,
+    source_checksum,
 )
 from .chunker import chunk_document
 from .crawler import SourceDocument, discover_documents
@@ -27,21 +28,20 @@ async def ingest_pdf(
     product: str,
     document_type: str,
     canonical_root: Path,
+    reuse_existing_artifact: bool = False,
     embedding_client: EmbeddingClient,
     vector_store: VectorStore,
 ) -> int:
     """Ingest one PDF through its persisted canonical Markdown artifact."""
     source_path = Path(path)
     product_root = source_path.parent
-    artifact = canonical_artifact_path(source_path, product_root, canonical_root)
-    if not artifact.exists():
-        materialize_pdf(
+    return await _ingest_parsed_document(
+        _load_canonical_document(
             source_path,
             product_root=product_root,
             canonical_root=canonical_root,
-        )
-    return await _ingest_parsed_document(
-        parse_markdown(artifact),
+            reuse_existing_artifact=reuse_existing_artifact,
+        ),
         source_path=source_path,
         product=product,
         document_type=document_type,
@@ -55,6 +55,7 @@ async def ingest_product_root(
     *,
     canonical_root: Path,
     document_type_mapping: dict[str, str],
+    reuse_existing_artifacts: bool = False,
     embedding_client: EmbeddingClient,
     vector_store: VectorStore,
 ) -> IngestionSummary:
@@ -66,6 +67,7 @@ async def ingest_product_root(
             document,
             product_root=product_root,
             canonical_root=canonical_root,
+            reuse_existing_artifact=reuse_existing_artifacts,
             embedding_client=embedding_client,
             vector_store=vector_store,
         )
@@ -80,31 +82,53 @@ async def _ingest_source_document(
     *,
     product_root: Path,
     canonical_root: Path,
+    reuse_existing_artifact: bool,
     embedding_client: EmbeddingClient,
     vector_store: VectorStore,
 ) -> int:
-    artifact = canonical_artifact_path(document.path, product_root, canonical_root)
-    if not artifact.exists():
-        if document.path.suffix.lower() == ".pdf":
-            materialize_pdf(
-                document.path,
-                product_root=product_root,
-                canonical_root=canonical_root,
-            )
-        else:
-            materialize_markdown(
-                document.path,
-                product_root=product_root,
-                canonical_root=canonical_root,
-            )
     return await _ingest_parsed_document(
-        parse_markdown(artifact),
+        _load_canonical_document(
+            document.path,
+            product_root=product_root,
+            canonical_root=canonical_root,
+            reuse_existing_artifact=reuse_existing_artifact,
+        ),
         source_path=document.path,
         product=document.product,
         document_type=document.document_type,
         embedding_client=embedding_client,
         vector_store=vector_store,
     )
+
+
+def _load_canonical_document(
+    source_path: Path,
+    *,
+    product_root: Path,
+    canonical_root: Path,
+    reuse_existing_artifact: bool,
+) -> ParsedDocument:
+    artifact = canonical_artifact_path(source_path, product_root, canonical_root)
+    existing_document = parse_markdown(artifact) if artifact.exists() else None
+    if existing_document is not None and (
+        reuse_existing_artifact
+        or existing_document.checksum == source_checksum(source_path)
+    ):
+        return existing_document
+
+    if source_path.suffix.lower() == ".pdf":
+        materialize_pdf(
+            source_path,
+            product_root=product_root,
+            canonical_root=canonical_root,
+        )
+    else:
+        materialize_markdown(
+            source_path,
+            product_root=product_root,
+            canonical_root=canonical_root,
+        )
+    return parse_markdown(artifact)
 
 
 async def _ingest_parsed_document(

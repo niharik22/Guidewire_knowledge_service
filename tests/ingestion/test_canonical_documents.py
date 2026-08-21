@@ -1,6 +1,10 @@
 from pathlib import Path
 
-from knowledge_service.ingestion.canonical_documents import materialize_markdown, materialize_pdf
+from knowledge_service.ingestion.canonical_documents import (
+    canonical_artifact_path,
+    materialize_markdown,
+    materialize_pdf,
+)
 from knowledge_service.ingestion.markdown_parser import parse_markdown
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "sample.pdf"
@@ -15,7 +19,7 @@ def test_materialize_pdf_writes_a_readable_artifact_outside_the_raw_corpus(tmp_p
         canonical_root=tmp_path / "canonical-documents",
     )
 
-    assert artifact == tmp_path / "canonical-documents" / "sample.pdf.md"
+    assert artifact == tmp_path / "canonical-documents" / "fixtures" / "sample.pdf.md"
     assert artifact.is_file()
     assert FIXTURE.read_bytes() == raw_bytes
 
@@ -41,7 +45,7 @@ def test_materialize_markdown_preserves_a_readable_source_as_an_artifact(tmp_pat
     )
 
     assert artifact == (
-        tmp_path / "canonical-documents" / "Config" / "Schema Editor" / "guide.md"
+        tmp_path / "canonical-documents" / "PolicyCenter" / "Config" / "Schema Editor" / "guide.md"
     )
     assert source.read_text() in artifact.read_text()
 
@@ -50,3 +54,19 @@ def test_materialize_markdown_preserves_a_readable_source_as_an_artifact(tmp_pat
     assert parsed.title == "Schema Editor"
     assert parsed.pages[0].section == "Extensions"
     assert parsed.pages[0].text == "Use an extension bundle."
+
+
+def test_canonical_paths_are_isolated_by_product(tmp_path: Path) -> None:
+    canonical_root = tmp_path / "canonical-documents"
+    policy_root = tmp_path / "PolicyCenter"
+    claim_root = tmp_path / "ClaimCenter"
+
+    policy_artifact = canonical_artifact_path(
+        policy_root / "Config" / "guide.pdf", policy_root, canonical_root
+    )
+    claim_artifact = canonical_artifact_path(
+        claim_root / "Config" / "guide.pdf", claim_root, canonical_root
+    )
+
+    assert policy_artifact == canonical_root / "PolicyCenter" / "Config" / "guide.pdf.md"
+    assert claim_artifact == canonical_root / "ClaimCenter" / "Config" / "guide.pdf.md"
