@@ -11,6 +11,9 @@ dependencies = [
   "sqlalchemy[asyncio]>=2.0",
   "asyncpg>=0.30",
   "structlog>=24.4",
+  "pymupdf>=1.28.2",
+  "pgvector>=0.5.0",
+  "openai>=3.3.1",
 ]
 
 [dependency-groups]
@@ -35,3 +38,8 @@ testpaths = ["tests"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
+
+[[tool.mypy.overrides]]
+module = "pymupdf.*"
+ignore_missing_imports = true
+follow_imports = "skip"

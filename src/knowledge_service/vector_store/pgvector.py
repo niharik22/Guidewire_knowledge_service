@@ -1,0 +1,83 @@
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import Column, Integer, MetaData, String, Table, Text, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from .store import VectorMatch, VectorRecord
+
+
+def _build_table(metadata: MetaData, dimensions: int) -> Table:
+    return Table(
+        "knowledge_chunks",
+        metadata,
+        Column("chunk_id", String, primary_key=True),
+        Column("document_id", String, nullable=False),
+        Column("title", String, nullable=False),
+        Column("product", String, nullable=False, index=True),
+        Column("document_type", String, nullable=False, index=True),
+        Column("version", String, nullable=False, index=True),
+        Column("section", String, nullable=False),
+        Column("page", Integer, nullable=False),
+        Column("source_path", String, nullable=False),
+        Column("checksum", String, nullable=False),
+        Column("extraction_method", String, nullable=False),
+        Column("text", Text, nullable=False),
+        Column("embedding", Vector(dimensions), nullable=False),
+    )
+
+
+class PgvectorStore:
+    """VectorStore adapter backed by Postgres + pgvector."""
+
+    def __init__(self, engine: AsyncEngine, dimensions: int) -> None:
+        self._engine = engine
+        self._metadata = MetaData()
+        self._table = _build_table(self._metadata, dimensions)
+
+    async def ensure_schema(self) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            await conn.run_sync(self._metadata.create_all)
+
+    async def upsert(self, records: list[VectorRecord]) -> None:
+        if not records:
+            return
+        rows = [record.model_dump() for record in records]
+        insert_stmt = pg_insert(self._table).values(rows)
+        update_columns = {
+            column.name: insert_stmt.excluded[column.name]
+            for column in self._table.columns
+            if column.name != "chunk_id"
+        }
+        stmt = insert_stmt.on_conflict_do_update(
+            index_elements=["chunk_id"], set_=update_columns
+        )
+        async with self._engine.begin() as conn:
+            await conn.execute(stmt)
+
+    async def query(
+        self,
+        embedding: list[float],
+        *,
+        filters: dict[str, str] | None = None,
+        max_results: int = 8,
+    ) -> list[VectorMatch]:
+        distance = self._table.c.embedding.cosine_distance(embedding)
+        stmt = select(self._table, distance.label("distance")).order_by(distance).limit(
+            max_results
+        )
+        for key, value in (filters or {}).items():
+            stmt = stmt.where(self._table.c[key] == value)
+
+        async with self._engine.connect() as conn:
+            result = await conn.execute(stmt)
+            rows = result.mappings().all()
+
+        matches = []
+        for row in rows:
+            fields = {name: row[name] for name in VectorRecord.model_fields}
+            fields["embedding"] = list(fields["embedding"])
+            matches.append(
+                VectorMatch(record=VectorRecord(**fields), score=1.0 - float(row["distance"]))
+            )
+        return matches

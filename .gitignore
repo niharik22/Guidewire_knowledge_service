@@ -37,3 +37,6 @@ postgres-data/
 # OCR and document-processing temporary files
 *.tmp
 *.temp
+
+# Source documentation corpus (large binary PDFs; not part of the codebase)
+GuidewireCloudDocs/

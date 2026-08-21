@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://knowledge:knowledge@localhost:5432/knowledge"
 
     embedding_provider: str = "fake"
+    embedding_dimensions: int = 16
+    openai_api_key: str | None = None
+    openai_embedding_model: str = "text-embedding-3-small"
+
     llm_provider: str = "fake"
 
     synthesis_enabled: bool = True
