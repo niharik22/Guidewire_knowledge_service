@@ -1,5 +1,7 @@
 from openai import AsyncOpenAI
 
+_MAX_INPUTS_PER_REQUEST = 128
+
 
 class OpenRouterEmbeddingClient:
     """EmbeddingClient adapter for OpenRouter's OpenAI-compatible embeddings API."""
@@ -10,8 +12,13 @@ class OpenRouterEmbeddingClient:
         self._dimensions = dimensions
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
-        response = await self._client.embeddings.create(model=self._model, input=texts)
-        embeddings = [item.embedding for item in sorted(response.data, key=lambda item: item.index)]
+        embeddings: list[list[float]] = []
+        for start in range(0, len(texts), _MAX_INPUTS_PER_REQUEST):
+            batch = texts[start : start + _MAX_INPUTS_PER_REQUEST]
+            response = await self._client.embeddings.create(model=self._model, input=batch)
+            embeddings.extend(
+                item.embedding for item in sorted(response.data, key=lambda item: item.index)
+            )
         actual_dimensions = {len(embedding) for embedding in embeddings}
         if actual_dimensions != {self._dimensions}:
             raise RuntimeError(
