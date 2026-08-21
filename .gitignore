@@ -1,0 +1,39 @@
+# macOS filesystem metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Local editor and AI-tool settings
+.claude/settings.local.json
+.vscode/
+.idea/
+
+# Python environments, caches, and test output
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# JavaScript dependencies and build output
+node_modules/
+dist/
+build/
+
+# Local environment, logs, and runtime data
+.env
+.env.*
+!.env.example
+*.log
+postgres-data/
+
+# OCR and document-processing temporary files
+*.tmp
+*.temp
