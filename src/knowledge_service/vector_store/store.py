@@ -1,0 +1,41 @@
+from typing import Literal, Protocol
+
+from pydantic import BaseModel
+
+
+class VectorRecord(BaseModel):
+    """One chunk's full metadata (per the knowledge base's citation schema) plus its embedding."""
+
+    chunk_id: str
+    document_id: str
+    title: str
+    product: str
+    document_type: str
+    version: str
+    section: str
+    page: int
+    source_path: str
+    checksum: str
+    extraction_method: Literal["text", "ocr"]
+    text: str
+    embedding: list[float]
+
+
+class VectorMatch(BaseModel):
+    record: VectorRecord
+    score: float
+
+
+class VectorStore(Protocol):
+    """Swappable vector store. The pgvector-backed adapter is the real implementation;
+    retrieval and ingestion logic depend only on this Protocol."""
+
+    async def upsert(self, records: list[VectorRecord]) -> None: ...
+
+    async def query(
+        self,
+        embedding: list[float],
+        *,
+        filters: dict[str, str] | None = None,
+        max_results: int = 8,
+    ) -> list[VectorMatch]: ...
