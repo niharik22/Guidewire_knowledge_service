@@ -27,7 +27,10 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql+asyncpg://knowledge:knowledge@db:5432/knowledge
-      EMBEDDING_PROVIDER: fake
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-fake}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-16}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_EMBEDDING_MODEL: ${OPENROUTER_EMBEDDING_MODEL:-liquid/lfm-2.5-embedding-350m:free}
       LLM_PROVIDER: fake
       SYNTHESIS_ENABLED: "true"
       LOG_LEVEL: INFO

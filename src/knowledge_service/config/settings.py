@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .document_types import default_document_type_mapping
 
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -14,6 +15,8 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 16
     openai_api_key: str | None = None
     openai_embedding_model: str = "text-embedding-3-small"
+    openrouter_api_key: str | None = None
+    openrouter_embedding_model: str = "liquid/lfm-2.5-embedding-350m:free"
 
     llm_provider: str = "fake"
 

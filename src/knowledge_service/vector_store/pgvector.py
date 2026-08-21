@@ -6,9 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from .store import VectorMatch, VectorRecord
 
 
-def _build_table(metadata: MetaData, dimensions: int) -> Table:
+def _build_table(metadata: MetaData, dimensions: int, table_name: str) -> Table:
     return Table(
-        "knowledge_chunks",
+        table_name,
         metadata,
         Column("chunk_id", String, primary_key=True),
         Column("document_id", String, nullable=False),
@@ -29,10 +29,12 @@ def _build_table(metadata: MetaData, dimensions: int) -> Table:
 class PgvectorStore:
     """VectorStore adapter backed by Postgres + pgvector."""
 
-    def __init__(self, engine: AsyncEngine, dimensions: int) -> None:
+    def __init__(
+        self, engine: AsyncEngine, dimensions: int, table_name: str = "knowledge_chunks"
+    ) -> None:
         self._engine = engine
         self._metadata = MetaData()
-        self._table = _build_table(self._metadata, dimensions)
+        self._table = _build_table(self._metadata, dimensions, table_name)
 
     async def ensure_schema(self) -> None:
         async with self._engine.begin() as conn:
