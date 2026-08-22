@@ -15,6 +15,7 @@ from .chunker import ChunkInput, chunk_document
 from .crawler import SourceDocument, discover_documents
 from .markdown_parser import parse_markdown
 from .pdf_parser import OCR_TEXT_THRESHOLD, ParsedDocument
+from .version import extract_version
 
 
 @dataclass(frozen=True)
@@ -196,13 +197,14 @@ async def _ingest_parsed_document(
 ) -> int:
     resolved_path = str(source_path.resolve())
     document_id = hashlib.sha256(resolved_path.encode()).hexdigest()
+    version = extract_version(parsed, source_path)
 
     chunks = chunk_document(
         parsed,
         document_id=document_id,
         product=product,
         document_type=document_type,
-        version="unknown",
+        version=version,
         source_path=resolved_path,
         max_chunk_bytes=embedding_client.max_input_bytes,
     )

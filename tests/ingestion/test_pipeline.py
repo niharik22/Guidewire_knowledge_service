@@ -109,6 +109,64 @@ async def test_ingest_pdf_stores_chunks_retrievable_by_their_own_text(tmp_path: 
     assert top_match.record.chunk_id == page_three_chunk.chunk_id
 
 
+async def test_ingest_product_root_stores_a_release_version_found_in_document_content(
+    tmp_path: Path,
+) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    source = product_root / "Release" / "release-notes.md"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "# Release notes\n\nProduct Release: 2026.07.0\n\nFixed integration behavior.\n"
+    )
+    store = InMemoryVectorStore()
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Release": "release-notes"},
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=store,
+    )
+
+    assert {record.version for record in store._records.values()} == {"2026.07.0"}
+
+
+async def test_ingest_product_root_stores_a_version_found_in_the_filename(tmp_path: Path) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    source = product_root / "Release" / "release-notes-2025.11.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("# Release notes\n\nFixed integration behavior.\n")
+    store = InMemoryVectorStore()
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Release": "release-notes"},
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=store,
+    )
+
+    assert {record.version for record in store._records.values()} == {"2025.11"}
+
+
+async def test_ingest_product_root_stores_a_version_found_in_the_document_title(tmp_path: Path) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    source = product_root / "Release" / "release-notes.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("# Guidewire Cloud 2024.11 release notes\n\nFixed integration behavior.\n")
+    store = InMemoryVectorStore()
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Release": "release-notes"},
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=store,
+    )
+
+    assert {record.version for record in store._records.values()} == {"2024.11"}
+
+
 async def test_ingest_product_root_uses_canonical_artifacts_before_embedding(tmp_path: Path) -> None:
     product_root = tmp_path / "raw" / "PolicyCenter"
     pdf = product_root / "Config" / "guide.pdf"
