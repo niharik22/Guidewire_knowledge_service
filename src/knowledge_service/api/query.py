@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from ..dependencies import get_embedding_client, get_lexical_search_store, get_vector_store
 from ..embeddings.client import EmbeddingClient
+from ..retrieval.confidence import assess_retrieval
 from ..retrieval.factory import build_retriever
 from ..retrieval.mode import DEFAULT_SEARCH_MODE, SearchMode
 from ..vector_store.store import LexicalSearchStore, VectorStore
@@ -67,7 +68,9 @@ async def query_knowledge(
         filters=filters or None,
         max_results=request.max_results,
     )
+    assessment = assess_retrieval(matches, request.search_mode)
     warnings = ["No chunks matched the supplied metadata filters."] if filters and not matches else []
+    warnings.extend(assessment.warnings)
 
     results = [
         ResultItem(
@@ -90,6 +93,7 @@ async def query_knowledge(
         "knowledge_query_completed",
         result_count=len(results),
         search_mode=request.search_mode,
+        confidence=assessment.confidence,
         metadata_filters_applied=bool(filters),
         warnings_count=len(warnings),
     )
@@ -100,19 +104,6 @@ async def query_knowledge(
         search_mode=request.search_mode,
         results=results,
         answer=None,
-        confidence=_confidence(results),
+        confidence=assessment.confidence,
         warnings=warnings,
     )
-
-
-def _confidence(results: list[ResultItem]) -> str:
-    """Placeholder threshold on top-result score alone; ticket 09 replaces this with the full
-    score-spread + OCR-awareness formula from the spec's confidence model."""
-    if not results:
-        return "LOW"
-    top_score = results[0].score
-    if top_score >= 0.8:
-        return "HIGH"
-    if top_score >= 0.5:
-        return "MEDIUM"
-    return "LOW"
