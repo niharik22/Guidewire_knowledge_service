@@ -75,6 +75,25 @@ def test_chunk_document_splits_long_pages_with_overlap() -> None:
     assert chunks[0].text[-100:] in chunks[1].text
 
 
+def test_chunk_document_respects_a_utf8_byte_limit() -> None:
+    parsed = _parsed(
+        [PageContent(page=1, text="\u00e9" * 500, section="Intro", extraction_method="text")]
+    )
+
+    chunks = chunk_document(
+        parsed,
+        document_id="doc-1",
+        product="PolicyCenter",
+        document_type="Config",
+        version="unknown",
+        source_path="/corpus/doc.pdf",
+        max_chunk_bytes=400,
+    )
+
+    assert len(chunks) > 1
+    assert all(len(chunk.text.encode("utf-8")) <= 400 for chunk in chunks)
+
+
 def test_chunk_document_skips_empty_pages() -> None:
     parsed = _parsed(
         [

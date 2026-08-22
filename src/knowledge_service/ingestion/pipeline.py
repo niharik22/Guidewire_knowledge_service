@@ -187,6 +187,7 @@ async def _ingest_parsed_document(
         document_type=document_type,
         version="unknown",
         source_path=resolved_path,
+        max_chunk_bytes=embedding_client.max_input_bytes,
     )
     if not chunks:
         return 0

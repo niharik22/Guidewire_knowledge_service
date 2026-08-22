@@ -6,10 +6,15 @@ from openai.types import CreateEmbeddingResponse
 _MAX_INPUTS_PER_REQUEST = 128
 _MAX_RATE_LIMIT_RETRIES = 6
 _INITIAL_RETRY_DELAY_SECONDS = 2.0
+# LFM's maximum is 512 tokens. UTF-8 bytes are a conservative tokenizer-independent
+# upper bound, keeping even dense schema/code text under that model limit.
+_MAX_INPUT_BYTES = 400
 
 
 class OpenRouterEmbeddingClient:
     """EmbeddingClient adapter for OpenRouter's OpenAI-compatible embeddings API."""
+
+    max_input_bytes: int | None = _MAX_INPUT_BYTES
 
     def __init__(self, api_key: str, model: str, dimensions: int) -> None:
         self._client = AsyncOpenAI(

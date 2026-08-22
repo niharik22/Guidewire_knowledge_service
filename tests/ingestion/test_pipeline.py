@@ -9,6 +9,8 @@ FIXTURE = str(Path(__file__).parent.parent / "fixtures" / "sample.pdf")
 
 
 class ArtifactCheckingEmbeddingClient:
+    max_input_bytes: int | None = None
+
     def __init__(self, artifacts: list[Path]) -> None:
         self._artifacts = artifacts
         self.called = False
@@ -16,6 +18,15 @@ class ArtifactCheckingEmbeddingClient:
     async def embed(self, texts: list[str]) -> list[list[float]]:
         assert all(artifact.is_file() for artifact in self._artifacts)
         self.called = True
+        return [[1.0] for _ in texts]
+
+
+class ByteLimitedEmbeddingClient:
+    max_input_bytes: int | None = 400
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        assert self.max_input_bytes is not None
+        assert all(len(text.encode("utf-8")) <= self.max_input_bytes for text in texts)
         return [[1.0] for _ in texts]
 
 
@@ -190,3 +201,18 @@ async def test_product_ingestion_materializes_every_document_before_embedding(tm
     )
 
     assert embeddings.called is True
+
+
+async def test_product_ingestion_respects_the_embedding_client_input_limit(tmp_path: Path) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    source = product_root / "Config" / "dense.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("# Dense\n\n" + "x" * 1000)
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Config": "Config"},
+        embedding_client=ByteLimitedEmbeddingClient(),
+        vector_store=InMemoryVectorStore(),
+    )

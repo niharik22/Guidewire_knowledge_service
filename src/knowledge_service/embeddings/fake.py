@@ -5,6 +5,8 @@ class FakeEmbeddingClient:
     """Deterministic EmbeddingClient for tests: the same text always maps to the same vector,
     with no network call. Not a real similarity model — only useful for exercising ranking logic."""
 
+    max_input_bytes: int | None = None
+
     def __init__(self, dimensions: int = 16) -> None:
         self._dimensions = dimensions
 
