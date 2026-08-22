@@ -4,6 +4,7 @@ from fastapi import Request
 
 from .db import check_connection
 from .embeddings.client import EmbeddingClient
+from .ingestion.jobs import IngestionJobManager
 from .vector_store.store import LexicalSearchStore, VectorStore
 
 
@@ -33,3 +34,9 @@ def get_lexical_search_store(request: Request) -> LexicalSearchStore:
     """Dependency seam for full-text retrieval; production shares the pgvector-backed store."""
     lexical_search_store: LexicalSearchStore = request.app.state.vector_store
     return lexical_search_store
+
+
+def get_ingestion_job_manager(request: Request) -> IngestionJobManager:
+    """Dependency seam for the HTTP ingestion coordinator."""
+    job_manager: IngestionJobManager = request.app.state.ingestion_job_manager
+    return job_manager

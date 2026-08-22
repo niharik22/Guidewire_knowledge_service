@@ -1,10 +1,14 @@
 import shutil
+import threading
 from pathlib import Path
 
+import knowledge_service.ingestion.pipeline as pipeline
 from knowledge_service.embeddings.fake import FakeEmbeddingClient
+from knowledge_service.ingestion.pdf_parser import OCR_TEXT_THRESHOLD
 from knowledge_service.ingestion.pipeline import ingest_pdf, ingest_product_root
 from knowledge_service.vector_store.fake import InMemoryVectorStore
 from knowledge_service.vector_store.store import VectorRecord
+from pytest import MonkeyPatch
 
 FIXTURE = str(Path(__file__).parent.parent / "fixtures" / "sample.pdf")
 
@@ -57,6 +61,48 @@ class RecordingVectorStore(InMemoryVectorStore):
     ) -> None:
         self.delete_stale_calls += 1
         await super().delete_stale_document_chunks(document_id, current_chunk_ids)
+
+
+async def test_ingest_product_root_materializes_documents_off_the_event_loop(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    source = product_root / "Config" / "guide.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("# Guide\n\nConfiguration guidance.\n")
+    materialization_thread_id: int | None = None
+    materialize = pipeline.materialize_product_root
+
+    def observed_materialize(
+        root: Path,
+        *,
+        canonical_root: Path,
+        document_type_mapping: dict[str, str],
+        reuse_existing_artifacts: bool = False,
+        ocr_text_threshold: int = OCR_TEXT_THRESHOLD,
+    ) -> list[pipeline.CanonicalDocument]:
+        nonlocal materialization_thread_id
+        materialization_thread_id = threading.get_ident()
+        return materialize(
+            root,
+            canonical_root=canonical_root,
+            document_type_mapping=document_type_mapping,
+            reuse_existing_artifacts=reuse_existing_artifacts,
+            ocr_text_threshold=ocr_text_threshold,
+        )
+
+    monkeypatch.setattr(pipeline, "materialize_product_root", observed_materialize)
+
+    await pipeline.ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Config": "Config"},
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=InMemoryVectorStore(),
+    )
+
+    assert materialization_thread_id is not None
+    assert materialization_thread_id != threading.get_ident()
 
 
 async def test_ingest_pdf_writes_chunks_with_full_metadata_to_the_vector_store(tmp_path: Path) -> None:

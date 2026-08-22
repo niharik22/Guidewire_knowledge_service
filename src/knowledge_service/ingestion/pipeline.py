@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,7 +48,8 @@ async def ingest_pdf(
     product_root = source_path.parent
     async with embedding_operation(embedding_client, EmbeddingOperation.INGESTION):
         return await _ingest_parsed_document(
-            _load_canonical_document(
+            await asyncio.to_thread(
+                _load_canonical_document,
                 source_path,
                 product_root=product_root,
                 canonical_root=canonical_root,
@@ -73,7 +75,8 @@ async def ingest_product_root(
     vector_store: VectorStore,
 ) -> IngestionSummary:
     """Materialize a product corpus first, then embed and store every artifact."""
-    canonical_documents = materialize_product_root(
+    canonical_documents = await asyncio.to_thread(
+        materialize_product_root,
         product_root,
         canonical_root=canonical_root,
         document_type_mapping=document_type_mapping,
@@ -123,7 +126,7 @@ async def _vectorize_canonical_document(
     vector_store: VectorStore,
 ) -> int:
     return await _ingest_parsed_document(
-        parse_markdown(document.artifact_path),
+        await asyncio.to_thread(parse_markdown, document.artifact_path),
         source_path=document.source.path,
         product=document.source.product,
         document_type=document.source.document_type,
@@ -202,7 +205,8 @@ async def _ingest_parsed_document(
     document_id = hashlib.sha256(resolved_path.encode()).hexdigest()
     version = extract_version(parsed, source_path)
 
-    chunks = chunk_document(
+    chunks = await asyncio.to_thread(
+        chunk_document,
         parsed,
         document_id=document_id,
         product=product,

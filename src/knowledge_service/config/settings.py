@@ -39,6 +39,7 @@ class Settings(BaseSettings):
 
     synthesis_enabled: bool = True
 
+    documents_root: str = "GuidewireCloudDocs"
     canonical_documents_root: str = "canonical-documents"
     ocr_text_threshold: int = 40
     document_type_mapping: dict[str, str] = Field(default_factory=default_document_type_mapping)
