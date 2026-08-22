@@ -8,6 +8,7 @@ def test_defaults_are_sensible() -> None:
     assert settings.llm_provider == "fake"
     assert settings.synthesis_enabled is True
     assert settings.canonical_documents_root == "canonical-documents"
+    assert settings.ocr_text_threshold == 40
     assert settings.document_type_mapping["Config"] == "Config"
 
 

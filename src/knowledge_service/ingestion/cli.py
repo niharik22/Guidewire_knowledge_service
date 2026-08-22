@@ -33,6 +33,7 @@ async def _run(
             canonical_root=artifact_root,
             document_type_mapping=settings.document_type_mapping,
             reuse_existing_artifacts=reuse_existing_artifacts,
+            ocr_text_threshold=settings.ocr_text_threshold,
         )
         logger.info(
             "canonicalization_completed",
@@ -62,6 +63,7 @@ async def _run(
         canonical_root=artifact_root,
         document_type_mapping=settings.document_type_mapping,
         reuse_existing_artifacts=reuse_existing_artifacts,
+        ocr_text_threshold=settings.ocr_text_threshold,
         embedding_client=embedding_client,
         vector_store=vector_store,
     )

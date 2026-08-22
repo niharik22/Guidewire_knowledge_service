@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pymupdf
+
 from knowledge_service.ingestion.pdf_parser import parse_pdf
 
 FIXTURE = str(Path(__file__).parent.parent / "fixtures" / "sample.pdf")
@@ -40,3 +42,23 @@ def test_parse_pdf_computes_a_stable_checksum() -> None:
 
     assert first.checksum == second.checksum
     assert len(first.checksum) == 64
+
+
+def test_parse_pdf_uses_ocr_for_a_page_without_a_text_layer(tmp_path: Path) -> None:
+    scanned_pdf = tmp_path / "scanned.pdf"
+    source = pymupdf.open()
+    source_page = source.new_page()
+    source_page.insert_text((72, 72), "Policyholder legal name")
+    image = source_page.get_pixmap(matrix=pymupdf.Matrix(3, 3))
+    source.close()
+
+    document = pymupdf.open()
+    document.new_page().insert_image(pymupdf.Rect(0, 0, image.width, image.height), pixmap=image)
+    document.save(scanned_pdf)
+    document.close()
+
+    parsed = parse_pdf(str(scanned_pdf))
+
+    assert len(parsed.pages) == 1
+    assert parsed.pages[0].extraction_method == "ocr"
+    assert "Policyholder legal name" in parsed.pages[0].text

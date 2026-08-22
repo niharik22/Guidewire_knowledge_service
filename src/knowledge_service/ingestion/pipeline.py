@@ -8,12 +8,13 @@ from .canonical_documents import (
     canonical_artifact_path,
     materialize_markdown,
     materialize_pdf,
+    pdf_artifact_matches_ocr_configuration,
     source_checksum,
 )
 from .chunker import chunk_document
 from .crawler import SourceDocument, discover_documents
 from .markdown_parser import parse_markdown
-from .pdf_parser import ParsedDocument
+from .pdf_parser import OCR_TEXT_THRESHOLD, ParsedDocument
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ async def ingest_pdf(
     document_type: str,
     canonical_root: Path,
     reuse_existing_artifact: bool = False,
+    ocr_text_threshold: int = OCR_TEXT_THRESHOLD,
     embedding_client: EmbeddingClient,
     vector_store: VectorStore,
 ) -> int:
@@ -47,6 +49,7 @@ async def ingest_pdf(
             product_root=product_root,
             canonical_root=canonical_root,
             reuse_existing_artifact=reuse_existing_artifact,
+            ocr_text_threshold=ocr_text_threshold,
         ),
         source_path=source_path,
         product=product,
@@ -62,6 +65,7 @@ async def ingest_product_root(
     canonical_root: Path,
     document_type_mapping: dict[str, str],
     reuse_existing_artifacts: bool = False,
+    ocr_text_threshold: int = OCR_TEXT_THRESHOLD,
     embedding_client: EmbeddingClient,
     vector_store: VectorStore,
 ) -> IngestionSummary:
@@ -71,6 +75,7 @@ async def ingest_product_root(
         canonical_root=canonical_root,
         document_type_mapping=document_type_mapping,
         reuse_existing_artifacts=reuse_existing_artifacts,
+        ocr_text_threshold=ocr_text_threshold,
     )
     chunks_written = 0
     for document in canonical_documents:
@@ -91,6 +96,7 @@ def materialize_product_root(
     canonical_root: Path,
     document_type_mapping: dict[str, str],
     reuse_existing_artifacts: bool = False,
+    ocr_text_threshold: int = OCR_TEXT_THRESHOLD,
 ) -> list[CanonicalDocument]:
     """Create or refresh every canonical artifact before any embedding work begins."""
     documents = discover_documents(product_root, document_type_mapping=document_type_mapping)
@@ -100,6 +106,7 @@ def materialize_product_root(
             product_root=product_root,
             canonical_root=canonical_root,
             reuse_existing_artifact=reuse_existing_artifacts,
+            ocr_text_threshold=ocr_text_threshold,
         )
         for document in documents
     ]
@@ -127,6 +134,7 @@ def _materialize_source_document(
     product_root: Path,
     canonical_root: Path,
     reuse_existing_artifact: bool,
+    ocr_text_threshold: int,
 ) -> CanonicalDocument:
     artifact = canonical_artifact_path(document.path, product_root, canonical_root)
     _load_canonical_document(
@@ -134,6 +142,7 @@ def _materialize_source_document(
         product_root=product_root,
         canonical_root=canonical_root,
         reuse_existing_artifact=reuse_existing_artifact,
+        ocr_text_threshold=ocr_text_threshold,
     )
     return CanonicalDocument(source=document, artifact_path=artifact)
 
@@ -144,12 +153,19 @@ def _load_canonical_document(
     product_root: Path,
     canonical_root: Path,
     reuse_existing_artifact: bool,
+    ocr_text_threshold: int,
 ) -> ParsedDocument:
     artifact = canonical_artifact_path(source_path, product_root, canonical_root)
     existing_document = parse_markdown(artifact) if artifact.exists() else None
     if existing_document is not None and (
         reuse_existing_artifact
-        or existing_document.checksum == source_checksum(source_path)
+        or (
+            existing_document.checksum == source_checksum(source_path)
+            and (
+                source_path.suffix.lower() != ".pdf"
+                or pdf_artifact_matches_ocr_configuration(artifact, ocr_text_threshold)
+            )
+        )
     ):
         return existing_document
 
@@ -158,6 +174,7 @@ def _load_canonical_document(
             source_path,
             product_root=product_root,
             canonical_root=canonical_root,
+            ocr_text_threshold=ocr_text_threshold,
         )
     else:
         materialize_markdown(
