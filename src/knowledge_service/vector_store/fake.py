@@ -14,6 +14,20 @@ class InMemoryVectorStore:
         for record in records:
             self._records[record.chunk_id] = record
 
+    async def document_records(self, document_id: str) -> list[VectorRecord]:
+        return [record for record in self._records.values() if record.document_id == document_id]
+
+    async def delete_stale_document_chunks(
+        self, document_id: str, current_chunk_ids: set[str]
+    ) -> None:
+        stale_chunk_ids = [
+            chunk_id
+            for chunk_id, record in self._records.items()
+            if record.document_id == document_id and chunk_id not in current_chunk_ids
+        ]
+        for chunk_id in stale_chunk_ids:
+            del self._records[chunk_id]
+
     async def query(
         self,
         embedding: list[float],

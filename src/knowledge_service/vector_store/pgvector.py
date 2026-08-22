@@ -1,6 +1,9 @@
+from typing import cast
+
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, Integer, MetaData, String, Table, Text, select, text
+from sqlalchemy import Column, Integer, MetaData, String, Table, Text, delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .store import VectorMatch, VectorRecord
@@ -60,6 +63,21 @@ class PgvectorStore:
                 )
                 await conn.execute(stmt)
 
+    async def document_records(self, document_id: str) -> list[VectorRecord]:
+        stmt = select(self._table).where(self._table.c.document_id == document_id)
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).mappings().all()
+        return [_vector_record_from_row(row) for row in rows]
+
+    async def delete_stale_document_chunks(
+        self, document_id: str, current_chunk_ids: set[str]
+    ) -> None:
+        stmt = delete(self._table).where(self._table.c.document_id == document_id)
+        if current_chunk_ids:
+            stmt = stmt.where(self._table.c.chunk_id.not_in(current_chunk_ids))
+        async with self._engine.begin() as conn:
+            await conn.execute(stmt)
+
     async def query(
         self,
         embedding: list[float],
@@ -78,14 +96,16 @@ class PgvectorStore:
             result = await conn.execute(stmt)
             rows = result.mappings().all()
 
-        matches = []
-        for row in rows:
-            fields = {name: row[name] for name in VectorRecord.model_fields}
-            fields["embedding"] = list(fields["embedding"])
-            matches.append(
-                VectorMatch(record=VectorRecord(**fields), score=1.0 - float(row["distance"]))
-            )
-        return matches
+        return [
+            VectorMatch(record=_vector_record_from_row(row), score=1.0 - float(row["distance"]))
+            for row in rows
+        ]
+
+
+def _vector_record_from_row(row: RowMapping) -> VectorRecord:
+    fields = {name: row[name] for name in VectorRecord.model_fields}
+    fields["embedding"] = list(cast(list[float], fields["embedding"]))
+    return VectorRecord.model_validate(fields)
 
 
 def _record_batches(records: list[VectorRecord]) -> list[list[VectorRecord]]:

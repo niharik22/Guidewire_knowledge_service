@@ -4,6 +4,7 @@ from pathlib import Path
 from knowledge_service.embeddings.fake import FakeEmbeddingClient
 from knowledge_service.ingestion.pipeline import ingest_pdf, ingest_product_root
 from knowledge_service.vector_store.fake import InMemoryVectorStore
+from knowledge_service.vector_store.store import VectorRecord
 
 FIXTURE = str(Path(__file__).parent.parent / "fixtures" / "sample.pdf")
 
@@ -28,6 +29,34 @@ class ByteLimitedEmbeddingClient:
         assert self.max_input_bytes is not None
         assert all(len(text.encode("utf-8")) <= self.max_input_bytes for text in texts)
         return [[1.0] for _ in texts]
+
+
+class RecordingEmbeddingClient:
+    max_input_bytes: int | None = None
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self.calls.append(texts)
+        return [[float(len(self.calls) * 10 + index)] for index, _ in enumerate(texts)]
+
+
+class RecordingVectorStore(InMemoryVectorStore):
+    def __init__(self) -> None:
+        super().__init__()
+        self.upsert_calls = 0
+        self.delete_stale_calls = 0
+
+    async def upsert(self, records: list[VectorRecord]) -> None:
+        self.upsert_calls += 1
+        await super().upsert(records)
+
+    async def delete_stale_document_chunks(
+        self, document_id: str, current_chunk_ids: set[str]
+    ) -> None:
+        self.delete_stale_calls += 1
+        await super().delete_stale_document_chunks(document_id, current_chunk_ids)
 
 
 async def test_ingest_pdf_writes_chunks_with_full_metadata_to_the_vector_store(tmp_path: Path) -> None:
@@ -216,3 +245,93 @@ async def test_product_ingestion_respects_the_embedding_client_input_limit(tmp_p
         embedding_client=ByteLimitedEmbeddingClient(),
         vector_store=InMemoryVectorStore(),
     )
+
+
+async def test_unchanged_reingestion_skips_embedding_and_vector_writes(tmp_path: Path) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    source = product_root / "Config" / "guide.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("# Guide\n\nUnchanged configuration text.\n")
+    embeddings = RecordingEmbeddingClient()
+    store = RecordingVectorStore()
+
+    first = await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Config": "Config"},
+        embedding_client=embeddings,
+        vector_store=store,
+    )
+    records_before = dict(store._records)
+    store.upsert_calls = 0
+    store.delete_stale_calls = 0
+    second = await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Config": "Config"},
+        embedding_client=embeddings,
+        vector_store=store,
+    )
+
+    assert first.chunks_written == 1
+    assert second.chunks_written == 0
+    assert embeddings.calls == [["Unchanged configuration text."]]
+    assert store._records == records_before
+    assert store.upsert_calls == 0
+    assert store.delete_stale_calls == 0
+
+
+async def test_updated_document_embeds_only_changed_chunks_and_removes_stale_ones(
+    tmp_path: Path,
+) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    updated = product_root / "Config" / "updated.md"
+    unchanged = product_root / "Integ" / "unchanged.md"
+    updated.parent.mkdir(parents=True)
+    unchanged.parent.mkdir(parents=True)
+    updated.write_text("# Updated\n\n" + "a" * 2000)
+    unchanged.write_text("# Unchanged\n\nLeave this document alone.\n")
+    embeddings = RecordingEmbeddingClient()
+    store = RecordingVectorStore()
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Config": "Config", "Integ": "Integ"},
+        embedding_client=embeddings,
+        vector_store=store,
+    )
+    stable_chunk_ids = [
+        chunk_id
+        for chunk_id, record in store._records.items()
+        if record.source_path == str(updated.resolve()) and record.text == "a" * 1000
+    ]
+    assert len(stable_chunk_ids) == 2
+    stable_chunk_id = stable_chunk_ids[1]
+    stable_embedding = store._records[stable_chunk_id].embedding
+    stale_chunk_id = next(
+        chunk_id
+        for chunk_id, record in store._records.items()
+        if record.source_path == str(updated.resolve()) and record.text == "a" * 300
+    )
+    updated.write_text("# Updated\n\n" + "b" * 100 + "a" * 1750)
+
+    summary = await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Config": "Config", "Integ": "Integ"},
+        embedding_client=embeddings,
+        vector_store=store,
+    )
+
+    assert summary.chunks_written == 2
+    assert embeddings.calls[-1] == ["b" * 100 + "a" * 900]
+    assert len(embeddings.calls) == 3
+    assert store._records[stable_chunk_id].embedding == stable_embedding
+    assert stale_chunk_id not in store._records
+    assert store.delete_stale_calls == 1
+    assert {record.text for record in store._records.values()} == {
+        "b" * 100 + "a" * 900,
+        "a" * 1000,
+        "Leave this document alone.",
+    }

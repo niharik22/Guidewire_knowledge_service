@@ -32,6 +32,12 @@ class VectorStore(Protocol):
 
     async def upsert(self, records: list[VectorRecord]) -> None: ...
 
+    async def document_records(self, document_id: str) -> list[VectorRecord]: ...
+
+    async def delete_stale_document_chunks(
+        self, document_id: str, current_chunk_ids: set[str]
+    ) -> None: ...
+
     async def query(
         self,
         embedding: list[float],

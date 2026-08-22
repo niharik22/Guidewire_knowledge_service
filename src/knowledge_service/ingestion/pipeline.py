@@ -11,7 +11,7 @@ from .canonical_documents import (
     pdf_artifact_matches_ocr_configuration,
     source_checksum,
 )
-from .chunker import chunk_document
+from .chunker import ChunkInput, chunk_document
 from .crawler import SourceDocument, discover_documents
 from .markdown_parser import parse_markdown
 from .pdf_parser import OCR_TEXT_THRESHOLD, ParsedDocument
@@ -206,27 +206,60 @@ async def _ingest_parsed_document(
         source_path=resolved_path,
         max_chunk_bytes=embedding_client.max_input_bytes,
     )
-    if not chunks:
-        return 0
+    existing_records = {
+        record.chunk_id: record for record in await vector_store.document_records(document_id)
+    }
+    records_to_upsert: list[VectorRecord] = []
+    chunks_to_embed: list[ChunkInput] = []
+    for chunk in chunks:
+        existing_record = existing_records.get(chunk.chunk_id)
+        if existing_record is None or existing_record.text != chunk.text:
+            chunks_to_embed.append(chunk)
+        elif not _record_metadata_matches_chunk(existing_record, chunk):
+            records_to_upsert.append(_vector_record(chunk, existing_record.embedding))
 
-    embeddings = await embedding_client.embed([chunk.text for chunk in chunks])
-    records = [
-        VectorRecord(
-            chunk_id=chunk.chunk_id,
-            document_id=chunk.document_id,
-            title=chunk.title,
-            product=chunk.product,
-            document_type=chunk.document_type,
-            version=chunk.version,
-            section=chunk.section,
-            page=chunk.page,
-            source_path=chunk.source_path,
-            checksum=chunk.checksum,
-            extraction_method=chunk.extraction_method,
-            text=chunk.text,
-            embedding=embedding,
+    if chunks_to_embed:
+        embeddings = await embedding_client.embed([chunk.text for chunk in chunks_to_embed])
+        records_to_upsert.extend(
+            _vector_record(chunk, embedding)
+            for chunk, embedding in zip(chunks_to_embed, embeddings, strict=True)
         )
-        for chunk, embedding in zip(chunks, embeddings, strict=True)
-    ]
-    await vector_store.upsert(records)
-    return len(records)
+    if records_to_upsert:
+        await vector_store.upsert(records_to_upsert)
+    current_chunk_ids = {chunk.chunk_id for chunk in chunks}
+    if existing_records.keys() - current_chunk_ids:
+        await vector_store.delete_stale_document_chunks(document_id, current_chunk_ids)
+    return len(records_to_upsert)
+
+
+def _vector_record(chunk: ChunkInput, embedding: list[float]) -> VectorRecord:
+    return VectorRecord(
+        chunk_id=chunk.chunk_id,
+        document_id=chunk.document_id,
+        title=chunk.title,
+        product=chunk.product,
+        document_type=chunk.document_type,
+        version=chunk.version,
+        section=chunk.section,
+        page=chunk.page,
+        source_path=chunk.source_path,
+        checksum=chunk.checksum,
+        extraction_method=chunk.extraction_method,
+        text=chunk.text,
+        embedding=embedding,
+    )
+
+
+def _record_metadata_matches_chunk(record: VectorRecord, chunk: ChunkInput) -> bool:
+    return (
+        record.document_id == chunk.document_id
+        and record.title == chunk.title
+        and record.product == chunk.product
+        and record.document_type == chunk.document_type
+        and record.version == chunk.version
+        and record.section == chunk.section
+        and record.page == chunk.page
+        and record.source_path == chunk.source_path
+        and record.checksum == chunk.checksum
+        and record.extraction_method == chunk.extraction_method
+    )
