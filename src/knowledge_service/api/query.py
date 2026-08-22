@@ -18,7 +18,7 @@ class Filters(BaseModel):
 
 class QueryRequest(BaseModel):
     question: str
-    filters: Filters = Filters()
+    filters: Filters | None = None
     max_results: int = 8
     include_answer: bool = True
 
@@ -53,9 +53,14 @@ async def query_knowledge(
     vector_store: VectorStore = Depends(get_vector_store),
 ) -> QueryResponse:
     [question_embedding] = await embedding_client.embed([request.question])
-    # `request.filters` is echoed on the response but not yet applied to the query itself —
-    # narrowing by product/document_type/version is ticket 06.
-    matches = await vector_store.query(question_embedding, max_results=request.max_results)
+    response_filters = request.filters or Filters()
+    filters = response_filters.model_dump(exclude_none=True)
+    matches = await vector_store.query(
+        question_embedding,
+        filters=filters or None,
+        max_results=request.max_results,
+    )
+    warnings = ["No chunks matched the supplied metadata filters."] if filters and not matches else []
 
     results = [
         ResultItem(
@@ -78,11 +83,11 @@ async def query_knowledge(
 
     return QueryResponse(
         question=request.question,
-        filters=request.filters,
+        filters=response_filters,
         results=results,
         answer=None,
         confidence=_confidence(results),
-        warnings=[],
+        warnings=warnings,
     )
 
 

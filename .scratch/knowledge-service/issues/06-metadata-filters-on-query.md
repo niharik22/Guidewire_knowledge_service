@@ -4,10 +4,16 @@
 
 **Blocked by:** 03 (recursive crawl & Markdown parsing)
 
-**Status:** ready-for-agent
+**Status:** needs-triage
 
-- [ ] `POST /v1/knowledge/query` applies `filters.product`, `filters.document_type`, and `filters.version` to narrow candidates before ranking, when provided
-- [ ] Omitted filters don't restrict the candidate set
-- [ ] A filter combination matching zero chunks is detected and reported (see warnings below) rather than silently returning an empty result set with no explanation
-- [ ] `warnings` includes an entry when a filter was relaxed or matched nothing
-- [ ] Isolated unit tests exercise filter behavior against the fake `VectorStore` from ticket 01, without a real database
+- [x] `POST /v1/knowledge/query` applies `filters.product`, `filters.document_type`, and `filters.version` to narrow candidates before ranking, when provided
+- [x] Omitted filters don't restrict the candidate set
+- [x] A filter combination matching zero chunks is detected and reported (see warnings below) rather than silently returning an empty result set with no explanation
+- [x] `warnings` includes an entry when a filter was relaxed or matched nothing
+- [x] Isolated unit tests exercise filter behavior against the fake `VectorStore` from ticket 01, without a real database
+
+## Comments
+
+- Implemented optional AND-combined filters. A missing or `null` `filters` object, `{}`, or `null` fields leaves the corpus unrestricted.
+- A supplied filter combination that matches no chunks returns an empty result list and `"No chunks matched the supplied metadata filters."`; caller filters are never relaxed.
+- Maintainer follow-up: review and accept the completed implementation; exercise the endpoint against the running PolicyCenter service if operational confirmation is desired.
