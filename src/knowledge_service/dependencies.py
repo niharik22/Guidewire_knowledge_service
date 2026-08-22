@@ -4,7 +4,7 @@ from fastapi import Request
 
 from .db import check_connection
 from .embeddings.client import EmbeddingClient
-from .vector_store.store import VectorStore
+from .vector_store.store import LexicalSearchStore, VectorStore
 
 
 def get_database_check(request: Request) -> Callable[[], Awaitable[bool]]:
@@ -27,3 +27,9 @@ def get_vector_store(request: Request) -> VectorStore:
     """Dependency seam: overridable per environment (real vs. fake vector store on app.state)."""
     vector_store: VectorStore = request.app.state.vector_store
     return vector_store
+
+
+def get_lexical_search_store(request: Request) -> LexicalSearchStore:
+    """Dependency seam for full-text retrieval; production shares the pgvector-backed store."""
+    lexical_search_store: LexicalSearchStore = request.app.state.vector_store
+    return lexical_search_store

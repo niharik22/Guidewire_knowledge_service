@@ -1,3 +1,6 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from .api.health import router as health_router
@@ -10,11 +13,18 @@ from .logging import CorrelationIdMiddleware, configure_logging
 from .vector_store.pgvector import PgvectorStore
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    await app.state.vector_store.ensure_schema()
+    yield
+    await app.state.engine.dispose()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
 
-    app = FastAPI(title="Knowledge Service")
+    app = FastAPI(title="Knowledge Service", lifespan=_lifespan)
     app.state.engine = create_engine(settings.database_url)
     app.state.embedding_client = build_embedding_client(settings)
     embedding_space = active_embedding_space(settings)

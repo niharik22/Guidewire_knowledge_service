@@ -2,9 +2,10 @@ import structlog
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from ..dependencies import get_embedding_client, get_vector_store
+from ..dependencies import get_embedding_client, get_lexical_search_store, get_vector_store
 from ..embeddings.client import EmbeddingClient
-from ..vector_store.store import VectorStore
+from ..retrieval.hybrid import HybridRetriever
+from ..vector_store.store import LexicalSearchStore, VectorStore
 
 router = APIRouter()
 logger = structlog.get_logger(__name__)
@@ -51,12 +52,13 @@ async def query_knowledge(
     request: QueryRequest,
     embedding_client: EmbeddingClient = Depends(get_embedding_client),
     vector_store: VectorStore = Depends(get_vector_store),
+    lexical_search_store: LexicalSearchStore = Depends(get_lexical_search_store),
 ) -> QueryResponse:
-    [question_embedding] = await embedding_client.embed([request.question])
     response_filters = request.filters or Filters()
     filters = response_filters.model_dump(exclude_none=True)
-    matches = await vector_store.query(
-        question_embedding,
+    retriever = HybridRetriever(embedding_client, vector_store, lexical_search_store)
+    matches = await retriever.retrieve(
+        request.question,
         filters=filters or None,
         max_results=request.max_results,
     )
@@ -79,7 +81,12 @@ async def query_knowledge(
         for match in matches
     ]
 
-    logger.info("knowledge_query", question=request.question, result_count=len(results))
+    logger.info(
+        "knowledge_query_completed",
+        result_count=len(results),
+        metadata_filters_applied=bool(filters),
+        warnings_count=len(warnings),
+    )
 
     return QueryResponse(
         question=request.question,
@@ -92,7 +99,7 @@ async def query_knowledge(
 
 
 def _confidence(results: list[ResultItem]) -> str:
-    """Placeholder threshold on top-result score alone; ticket 07 replaces this with the full
+    """Placeholder threshold on top-result score alone; ticket 09 replaces this with the full
     score-spread + OCR-awareness formula from the spec's confidence model."""
     if not results:
         return "LOW"

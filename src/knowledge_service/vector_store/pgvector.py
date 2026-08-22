@@ -1,14 +1,17 @@
+import hashlib
+import re
 from typing import cast
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, Integer, MetaData, String, Table, Text, delete, select, text
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import Column, Computed, Integer, MetaData, String, Table, Text, delete, func, select, text
+from sqlalchemy.dialects.postgresql import TSVECTOR, insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .store import VectorMatch, VectorRecord
 
 _UPSERT_BATCH_SIZE = 1000
+_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _build_table(metadata: MetaData, dimensions: int, table_name: str) -> Table:
@@ -27,6 +30,11 @@ def _build_table(metadata: MetaData, dimensions: int, table_name: str) -> Table:
         Column("checksum", String, nullable=False),
         Column("extraction_method", String, nullable=False),
         Column("text", Text, nullable=False),
+        Column(
+            "search_vector",
+            TSVECTOR,
+            Computed("to_tsvector('english', coalesce(text, ''))", persisted=True),
+        ),
         Column("embedding", Vector(dimensions), nullable=False),
     )
 
@@ -42,9 +50,23 @@ class PgvectorStore:
         self._table = _build_table(self._metadata, dimensions, table_name)
 
     async def ensure_schema(self) -> None:
+        table_name = _safe_identifier(self._table.name)
+        index_name = _full_text_index_name(table_name)
         async with self._engine.begin() as conn:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(self._metadata.create_all)
+            await conn.execute(
+                text(
+                    f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS search_vector tsvector "
+                    "GENERATED ALWAYS AS (to_tsvector('english', coalesce(text, ''))) STORED"
+                )
+            )
+            await conn.execute(
+                text(
+                    f"CREATE INDEX IF NOT EXISTS {index_name} ON {table_name} "
+                    "USING gin (search_vector)"
+                )
+            )
 
     async def upsert(self, records: list[VectorRecord]) -> None:
         if not records:
@@ -54,9 +76,9 @@ class PgvectorStore:
                 rows = [record.model_dump() for record in batch]
                 insert_stmt = pg_insert(self._table).values(rows)
                 update_columns = {
-                    column.name: insert_stmt.excluded[column.name]
-                    for column in self._table.columns
-                    if column.name != "chunk_id"
+                    name: insert_stmt.excluded[name]
+                    for name in VectorRecord.model_fields
+                    if name != "chunk_id"
                 }
                 stmt = insert_stmt.on_conflict_do_update(
                     index_elements=["chunk_id"], set_=update_columns
@@ -86,9 +108,9 @@ class PgvectorStore:
         max_results: int = 8,
     ) -> list[VectorMatch]:
         distance = self._table.c.embedding.cosine_distance(embedding)
-        stmt = select(self._table, distance.label("distance")).order_by(distance).limit(
-            max_results
-        )
+        stmt = select(self._table, distance.label("distance")).order_by(
+            distance, self._table.c.chunk_id
+        ).limit(max_results)
         for key, value in (filters or {}).items():
             stmt = stmt.where(self._table.c[key] == value)
 
@@ -99,6 +121,31 @@ class PgvectorStore:
         return [
             VectorMatch(record=_vector_record_from_row(row), score=1.0 - float(row["distance"]))
             for row in rows
+        ]
+
+    async def lexical_query(
+        self,
+        query: str,
+        *,
+        filters: dict[str, str] | None = None,
+        max_results: int = 8,
+    ) -> list[VectorMatch]:
+        search_query = func.websearch_to_tsquery("english", query)
+        rank = func.ts_rank_cd(self._table.c.search_vector, search_query)
+        stmt = (
+            select(self._table, rank.label("rank"))
+            .where(self._table.c.search_vector.op("@@")(search_query))
+            .order_by(rank.desc(), self._table.c.chunk_id)
+            .limit(max_results)
+        )
+        for key, value in (filters or {}).items():
+            stmt = stmt.where(self._table.c[key] == value)
+
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).mappings().all()
+
+        return [
+            VectorMatch(record=_vector_record_from_row(row), score=float(row["rank"])) for row in rows
         ]
 
 
@@ -113,3 +160,14 @@ def _record_batches(records: list[VectorRecord]) -> list[list[VectorRecord]]:
         records[start : start + _UPSERT_BATCH_SIZE]
         for start in range(0, len(records), _UPSERT_BATCH_SIZE)
     ]
+
+
+def _safe_identifier(identifier: str) -> str:
+    if not _IDENTIFIER.fullmatch(identifier):
+        raise ValueError(f"Unsafe PostgreSQL identifier: {identifier!r}")
+    return identifier
+
+
+def _full_text_index_name(table_name: str) -> str:
+    digest = hashlib.sha256(table_name.encode("utf-8")).hexdigest()[:12]
+    return f"knowledge_fts_{digest}"

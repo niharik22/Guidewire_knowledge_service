@@ -1,9 +1,13 @@
 from httpx import ASGITransport, AsyncClient
 
-from knowledge_service.dependencies import get_embedding_client, get_vector_store
+from knowledge_service.dependencies import (
+    get_embedding_client,
+    get_lexical_search_store,
+    get_vector_store,
+)
 from knowledge_service.embeddings.fake import FakeEmbeddingClient
 from knowledge_service.main import create_app
-from knowledge_service.vector_store.fake import InMemoryVectorStore
+from knowledge_service.vector_store.fake import InMemoryLexicalSearchStore, InMemoryVectorStore
 from knowledge_service.vector_store.store import VectorRecord
 
 
@@ -35,9 +39,12 @@ async def _client_with_records(records: list[VectorRecord]) -> AsyncClient:
     app = create_app()
     embeddings = FakeEmbeddingClient()
     store = InMemoryVectorStore()
+    lexical_store = InMemoryLexicalSearchStore()
     await store.upsert(records)
+    await lexical_store.upsert(records)
     app.dependency_overrides[get_embedding_client] = lambda: embeddings
     app.dependency_overrides[get_vector_store] = lambda: store
+    app.dependency_overrides[get_lexical_search_store] = lambda: lexical_store
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 

@@ -45,3 +45,15 @@ class VectorStore(Protocol):
         filters: dict[str, str] | None = None,
         max_results: int = 8,
     ) -> list[VectorMatch]: ...
+
+
+class LexicalSearchStore(Protocol):
+    """Swappable full-text search adapter over the same chunk citation records."""
+
+    async def lexical_query(
+        self,
+        query: str,
+        *,
+        filters: dict[str, str] | None = None,
+        max_results: int = 8,
+    ) -> list[VectorMatch]: ...
