@@ -8,7 +8,12 @@ from .document_types import default_document_type_mapping
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        extra="ignore",
+    )
 
     database_url: str = "postgresql+asyncpg://knowledge:knowledge@localhost:5432/knowledge"
 
@@ -24,6 +29,7 @@ class Settings(BaseSettings):
     embedding_query_max_calls: int = 1
     embedding_ingestion_max_input_tokens: int = 100_000_000
     embedding_ingestion_max_calls: int = 100_000
+    embedding_limits_enabled: bool = True
     embedding_rate_card_version: str | None = None
     embedding_input_cost_per_million_tokens_usd: Decimal | None = None
     embedding_query_max_estimated_cost_usd: Decimal | None = None

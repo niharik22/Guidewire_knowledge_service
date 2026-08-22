@@ -20,12 +20,14 @@ def test_defaults_are_sensible() -> None:
 def test_reads_provider_selection_and_kill_switch_from_environment(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     monkeypatch.setenv("SYNTHESIS_ENABLED", "false")
     monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
+    monkeypatch.setenv("EMBEDDING_LIMITS_ENABLED", "false")
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@db:5432/knowledge")
 
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
 
     assert settings.synthesis_enabled is False
     assert settings.embedding_provider == "openai"
+    assert settings.embedding_limits_enabled is False
     assert settings.database_url == "postgresql+asyncpg://u:p@db:5432/knowledge"
 
 
@@ -43,3 +45,13 @@ def test_reads_a_versioned_embedding_rate_card() -> None:
 
     assert settings.embedding_rate_card_version == "2026-08-openrouter"
     assert str(settings.embedding_input_cost_per_million_tokens_usd) == "0.15"
+
+
+def test_treats_empty_optional_rate_card_environment_values_as_unset(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("EMBEDDING_RATE_CARD_VERSION", "")
+    monkeypatch.setenv("EMBEDDING_INPUT_COST_PER_MILLION_TOKENS_USD", "")
+
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.embedding_rate_card_version is None
+    assert settings.embedding_input_cost_per_million_tokens_usd is None

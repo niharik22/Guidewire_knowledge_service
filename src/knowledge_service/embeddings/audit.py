@@ -75,6 +75,7 @@ class EmbeddingUsageAuditor:
         query_max_calls: int,
         ingestion_max_input_tokens: int,
         ingestion_max_calls: int,
+        limits_enabled: bool = True,
         rate_card: EmbeddingRateCard | None = None,
         query_max_estimated_cost_usd: Decimal | None = None,
         ingestion_max_estimated_cost_usd: Decimal | None = None,
@@ -89,6 +90,7 @@ class EmbeddingUsageAuditor:
                 ingestion_max_input_tokens, ingestion_max_calls, ingestion_max_estimated_cost_usd
             ),
         }
+        self._limits_enabled = limits_enabled
         self._rate_card = rate_card
         self.max_input_bytes = provider.max_input_bytes
 
@@ -153,7 +155,11 @@ class EmbeddingUsageAuditor:
                     billed_cost_usd=None,
                     outcome="provider_failed",
                 )
-                if attempt == _MAX_RATE_LIMIT_RETRIES:
+                # Preserve the provider's 429 when a retry would exceed a service budget;
+                # it is the root cause, not a caller-supplied budget violation.
+                if attempt == _MAX_RATE_LIMIT_RETRIES or self._would_exceed(
+                    state, estimate, estimated_cost
+                ):
                     raise
                 await asyncio.sleep(_rate_limit_delay_seconds(error, attempt))
                 continue
@@ -186,6 +192,8 @@ class EmbeddingUsageAuditor:
     def _would_exceed(
         self, state: _OperationState, estimate: int, estimated_cost: Decimal | None
     ) -> bool:
+        if not self._limits_enabled:
+            return False
         budget = self._budgets[state.operation]
         if state.calls + 1 > budget.max_calls:
             return True
@@ -223,7 +231,7 @@ class EmbeddingUsageAuditor:
             estimated_cost_usd=estimated_cost_usd,
             billed_cost_usd=billed_cost_usd,
             rate_card_version=self._rate_card.version if self._rate_card else None,
-            limit_applied=True,
+            limit_applied=self._limits_enabled,
             outcome=outcome,
         )
         await self._usage_store.record(event)
@@ -305,6 +313,7 @@ def build_embedding_usage_auditor(
         query_max_calls=settings.embedding_query_max_calls,
         ingestion_max_input_tokens=settings.embedding_ingestion_max_input_tokens,
         ingestion_max_calls=settings.embedding_ingestion_max_calls,
+        limits_enabled=settings.embedding_limits_enabled,
         rate_card=rate_card,
         query_max_estimated_cost_usd=settings.embedding_query_max_estimated_cost_usd,
         ingestion_max_estimated_cost_usd=settings.embedding_ingestion_max_estimated_cost_usd,

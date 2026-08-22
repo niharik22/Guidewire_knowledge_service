@@ -1,5 +1,6 @@
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
+from openai import RateLimitError
 from pydantic import BaseModel
 
 from ..dependencies import get_embedding_client, get_lexical_search_store, get_vector_store
@@ -74,6 +75,11 @@ async def query_knowledge(
         raise HTTPException(
             status_code=429,
             detail="Configured embedding usage limit exceeded.",
+        ) from error
+    except RateLimitError as error:
+        raise HTTPException(
+            status_code=429,
+            detail="Embedding provider rate limit exceeded. Retry shortly.",
         ) from error
     assessment = assess_retrieval(matches, request.search_mode)
     warnings = ["No chunks matched the supplied metadata filters."] if filters and not matches else []

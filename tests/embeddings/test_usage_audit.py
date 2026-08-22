@@ -220,6 +220,34 @@ async def test_records_each_rate_limited_provider_attempt_before_retrying(
     assert sleeps == [0.0]
 
 
+async def test_audit_only_mode_allows_a_rate_limited_retry_beyond_the_call_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = RateLimitedProvider()
+    store = InMemoryEmbeddingUsageStore()
+    client = EmbeddingUsageAuditor(
+        provider,
+        store,
+        query_max_input_tokens=3,
+        query_max_calls=1,
+        ingestion_max_input_tokens=3,
+        ingestion_max_calls=1,
+        limits_enabled=False,
+    )
+
+    async def skip_sleep(_: float) -> None:
+        return None
+
+    monkeypatch.setattr("knowledge_service.embeddings.audit.asyncio.sleep", skip_sleep)
+    async with client.operation(EmbeddingOperation.QUERY):
+        assert await client.embed(["text"]) == [[1.0]]
+
+    events = await store.events()
+    assert provider.calls == 2
+    assert [event.outcome for event in events] == ["provider_failed", "completed"]
+    assert all(event.limit_applied is False for event in events)
+
+
 async def test_ingestion_records_one_event_for_each_provider_batch(tmp_path: Path) -> None:
     provider = FakeEmbeddingClient()
     store = InMemoryEmbeddingUsageStore()
