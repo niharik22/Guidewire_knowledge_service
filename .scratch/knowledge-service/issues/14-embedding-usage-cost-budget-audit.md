@@ -4,17 +4,17 @@
 
 **Blocked by:** 01 (provider abstractions and structured logging), 10 (incremental ingestion)
 
-**Status:** ready-for-agent
+**Status:** needs-triage
 
-- [ ] The embedding abstraction exposes a provider-neutral result or callback carrying embeddings plus usage metadata: provider, model, input count, input tokens when the provider supplies them, and provider-reported billed cost when supplied
-- [ ] The fake embedding adapter returns deterministic usage metadata so default tests make no network call and can assert usage behavior
-- [ ] Every real provider request emits one structured `embedding_usage_recorded` event with correlation ID, operation (`query` or `ingestion`), provider, model, input count, token count when known, billed cost when known, and whether a configured limit was applied; logs never contain API keys, raw input text, or embedding vectors
-- [ ] Usage events are persisted in Postgres with a stable event ID and timestamp, enabling aggregation by correlation ID, operation, provider, model, and time range
-- [ ] Query-time and ingestion-time embedding calls both record events; batched ingestion creates one event per provider request rather than one ambiguous aggregate
-- [ ] Server configuration read at startup defines hard per-query input/call limits and ingestion-run token/call limits. These limits are not caller-supplied request fields and a rejected request/run creates an auditable limit-exceeded event
-- [ ] Optional cost ceilings use an explicitly configured, versioned model rate card plus a conservative pre-dispatch token estimate. Estimated cost and provider-reported billed cost are stored as separate fields and never presented as the same value
-- [ ] When a provider cannot supply token/cost metadata, the event records those fields as unknown while token/call limits and audit correlation still operate
-- [ ] Isolated tests cover OpenRouter-style reported usage, missing provider usage, query and ingestion operation labels, persistence shape, and limit rejection with the fake adapter; a Postgres integration test verifies persisted aggregation data
+- [x] The embedding abstraction exposes a provider-neutral result or callback carrying embeddings plus usage metadata: provider, model, input count, input tokens when the provider supplies them, and provider-reported billed cost when supplied
+- [x] The fake embedding adapter returns deterministic usage metadata so default tests make no network call and can assert usage behavior
+- [x] Every real provider request emits one structured `embedding_usage_recorded` event with correlation ID, operation (`query` or `ingestion`), provider, model, input count, token count when known, billed cost when known, and whether a configured limit was applied; logs never contain API keys, raw input text, or embedding vectors
+- [x] Usage events are persisted in Postgres with a stable event ID and timestamp, enabling aggregation by correlation ID, operation, provider, model, and time range
+- [x] Query-time and ingestion-time embedding calls both record events; batched ingestion creates one event per provider request rather than one ambiguous aggregate
+- [x] Server configuration read at startup defines hard per-query input/call limits and ingestion-run token/call limits. These limits are not caller-supplied request fields and a rejected request/run creates an auditable limit-exceeded event
+- [x] Optional cost ceilings use an explicitly configured, versioned model rate card plus a conservative pre-dispatch token estimate. Estimated cost and provider-reported billed cost are stored as separate fields and never presented as the same value
+- [x] When a provider cannot supply token/cost metadata, the event records those fields as unknown while token/call limits and audit correlation still operate
+- [x] Isolated tests cover OpenRouter-style reported usage, missing provider usage, query and ingestion operation labels, persistence shape, and limit rejection with the fake adapter; a Postgres integration test verifies persisted aggregation data
 
 **Out of scope:** Changing OpenRouter pricing, exposing internal cost data in the public query response, caller-controlled budget overrides, or a human-facing spend dashboard. Those can consume the persisted audit events later.
 
@@ -23,3 +23,5 @@
 - Created after validating that each semantic or hybrid query makes one question-embedding provider call, while hybrid's PostgreSQL lexical branch makes none.
 - This is deliberately separate from Ticket 07: it spans the provider abstraction, query retrieval, ingestion, logging, persistence, and operator controls. It should be scheduled before Ticket 11 so HTTP-triggered ingestion has auditable safeguards from its first release.
 - Hard cost blocking requires a configured rate card and a conservative pre-dispatch estimate; provider-reported billed cost remains the audit source of truth after a request completes.
+- Implemented a provider-neutral `EmbeddingUsageAuditor` that owns provider batching, operation-scoped budgets, audit logs, and Postgres persistence. Query limits return HTTP 429 before dispatch; ingestion limits cover the whole ingestion run. Defaults are server-owned settings, while optional cost ceilings require an explicit versioned rate card.
+- Verification: isolated audit/query/ingestion/configuration coverage, strict mypy, and a local PostgreSQL integration test that writes two unique events, confirms aggregate dimensions/totals, and removes only those test rows.

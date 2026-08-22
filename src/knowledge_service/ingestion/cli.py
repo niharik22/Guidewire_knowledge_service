@@ -7,7 +7,9 @@ import structlog
 from ..config.settings import get_settings
 from ..db import create_engine
 from ..embeddings.factory import build_embedding_client
+from ..embeddings.audit import build_embedding_usage_auditor
 from ..embeddings.space import active_embedding_space
+from ..embeddings.usage_store import PgEmbeddingUsageStore
 from ..logging import bind_correlation_id, configure_logging
 from ..vector_store.pgvector import PgvectorStore
 from .pipeline import ingest_product_root, materialize_product_root
@@ -43,7 +45,10 @@ async def _run(
         return
 
     engine = create_engine(settings.database_url)
-    embedding_client = build_embedding_client(settings)
+    usage_store = PgEmbeddingUsageStore(engine)
+    embedding_client = build_embedding_usage_auditor(
+        settings, build_embedding_client(settings), usage_store
+    )
     embedding_space = active_embedding_space(settings)
     vector_store = PgvectorStore(
         engine,
@@ -52,6 +57,7 @@ async def _run(
     )
 
     await vector_store.ensure_schema()
+    await usage_store.ensure_schema()
     logger.info(
         "ingestion_started",
         product_root=str(root),

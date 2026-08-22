@@ -1,6 +1,7 @@
 from functools import lru_cache
+from decimal import Decimal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .document_types import default_document_type_mapping
@@ -18,6 +19,16 @@ class Settings(BaseSettings):
     openrouter_api_key: str | None = None
     openrouter_embedding_model: str = "liquid/lfm-2.5-embedding-350m:free"
 
+    # Server-owned audit and budget controls. Request payloads cannot override these values.
+    embedding_query_max_input_tokens: int = 4096
+    embedding_query_max_calls: int = 1
+    embedding_ingestion_max_input_tokens: int = 100_000_000
+    embedding_ingestion_max_calls: int = 100_000
+    embedding_rate_card_version: str | None = None
+    embedding_input_cost_per_million_tokens_usd: Decimal | None = None
+    embedding_query_max_estimated_cost_usd: Decimal | None = None
+    embedding_ingestion_max_estimated_cost_usd: Decimal | None = None
+
     llm_provider: str = "fake"
 
     synthesis_enabled: bool = True
@@ -27,6 +38,30 @@ class Settings(BaseSettings):
     document_type_mapping: dict[str, str] = Field(default_factory=default_document_type_mapping)
 
     log_level: str = "INFO"
+
+    @model_validator(mode="after")
+    def validate_embedding_cost_controls(self) -> "Settings":
+        has_rate_card = (
+            self.embedding_rate_card_version is not None
+            and self.embedding_input_cost_per_million_tokens_usd is not None
+        )
+        has_cost_ceiling = (
+            self.embedding_query_max_estimated_cost_usd is not None
+            or self.embedding_ingestion_max_estimated_cost_usd is not None
+        )
+        if has_cost_ceiling and not has_rate_card:
+            raise ValueError(
+                "An embedding cost ceiling requires EMBEDDING_RATE_CARD_VERSION and "
+                "EMBEDDING_INPUT_COST_PER_MILLION_TOKENS_USD."
+            )
+        if (self.embedding_rate_card_version is None) != (
+            self.embedding_input_cost_per_million_tokens_usd is None
+        ):
+            raise ValueError(
+                "EMBEDDING_RATE_CARD_VERSION and EMBEDDING_INPUT_COST_PER_MILLION_TOKENS_USD "
+                "must be configured together."
+            )
+        return self
 
 
 @lru_cache

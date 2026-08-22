@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from decimal import Decimal
 
 import httpx2
 import pytest
@@ -66,3 +67,25 @@ async def test_openrouter_honors_retry_after_for_rate_limits(
     assert await client.embed(["text"]) == [[1.0]]
     assert endpoint.calls == 2
     assert waits == [3.0]
+
+
+async def test_openrouter_exposes_reported_usage_and_optional_billed_cost() -> None:
+    endpoint = SimpleNamespace(
+        create=lambda **_: _response_with_usage(),
+    )
+    client = OpenRouterEmbeddingClient("test-key", "test-model", dimensions=1)
+    client._client = SimpleNamespace(embeddings=endpoint)  # type: ignore[assignment]
+
+    result = await client.embed_with_usage(["text"])
+
+    assert result.embeddings == [[1.0]]
+    assert result.usage is not None
+    assert result.usage.input_tokens == 7
+    assert result.usage.billed_cost_usd == Decimal("0.00042")
+
+
+async def _response_with_usage() -> SimpleNamespace:
+    return SimpleNamespace(
+        data=[SimpleNamespace(index=0, embedding=[1.0])],
+        usage=SimpleNamespace(prompt_tokens=7, cost="0.00042"),
+    )

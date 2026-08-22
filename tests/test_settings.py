@@ -1,3 +1,8 @@
+from decimal import Decimal
+
+import pytest
+from pydantic import ValidationError
+
 from knowledge_service.config.settings import Settings
 
 
@@ -22,3 +27,19 @@ def test_reads_provider_selection_and_kill_switch_from_environment(monkeypatch) 
     assert settings.synthesis_enabled is False
     assert settings.embedding_provider == "openai"
     assert settings.database_url == "postgresql+asyncpg://u:p@db:5432/knowledge"
+
+
+def test_rejects_a_cost_ceiling_without_a_complete_rate_card() -> None:
+    with pytest.raises(ValidationError, match="cost ceiling requires"):
+        Settings(embedding_query_max_estimated_cost_usd=Decimal("0.01"))
+
+
+def test_reads_a_versioned_embedding_rate_card() -> None:
+    settings = Settings(
+        embedding_rate_card_version="2026-08-openrouter",
+        embedding_input_cost_per_million_tokens_usd=Decimal("0.15"),
+        embedding_query_max_estimated_cost_usd=Decimal("0.01"),
+    )
+
+    assert settings.embedding_rate_card_version == "2026-08-openrouter"
+    assert str(settings.embedding_input_cost_per_million_tokens_usd) == "0.15"

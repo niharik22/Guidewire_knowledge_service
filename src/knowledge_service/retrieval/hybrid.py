@@ -3,6 +3,7 @@ import asyncio
 import structlog
 
 from ..embeddings.client import EmbeddingClient
+from ..embeddings.audit import EmbeddingOperation, embedding_operation
 from ..vector_store.store import LexicalSearchStore, VectorMatch, VectorStore
 
 logger = structlog.get_logger(__name__)
@@ -30,7 +31,8 @@ class HybridRetriever:
         filters: dict[str, str] | None = None,
         max_results: int = 8,
     ) -> list[VectorMatch]:
-        [question_embedding] = await self._embedding_client.embed([question])
+        async with embedding_operation(self._embedding_client, EmbeddingOperation.QUERY):
+            [question_embedding] = await self._embedding_client.embed([question])
         semantic_matches, lexical_matches = await asyncio.gather(
             self._semantic_store.query(
                 question_embedding, filters=filters, max_results=max_results

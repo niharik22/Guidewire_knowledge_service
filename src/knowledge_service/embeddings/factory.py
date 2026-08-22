@@ -1,5 +1,5 @@
 from ..config.settings import Settings
-from .client import EmbeddingClient
+from .client import UsageReportingEmbeddingClient
 from .fake import FakeEmbeddingClient
 from .openai import OpenAIEmbeddingClient
 from .openrouter import OpenRouterEmbeddingClient
@@ -20,7 +20,7 @@ _OPENROUTER_MODEL_DIMENSIONS = {
 }
 
 
-def build_embedding_client(settings: Settings) -> EmbeddingClient:
+def build_embedding_client(settings: Settings) -> UsageReportingEmbeddingClient:
     if settings.embedding_provider == "openai":
         if not settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is required when EMBEDDING_PROVIDER=openai")

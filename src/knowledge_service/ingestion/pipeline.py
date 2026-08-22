@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..embeddings.client import EmbeddingClient
+from ..embeddings.audit import EmbeddingOperation, embedding_operation
 from ..vector_store.store import VectorRecord, VectorStore
 from .canonical_documents import (
     canonical_artifact_path,
@@ -44,20 +45,21 @@ async def ingest_pdf(
     """Ingest one PDF through its persisted canonical Markdown artifact."""
     source_path = Path(path)
     product_root = source_path.parent
-    return await _ingest_parsed_document(
-        _load_canonical_document(
-            source_path,
-            product_root=product_root,
-            canonical_root=canonical_root,
-            reuse_existing_artifact=reuse_existing_artifact,
-            ocr_text_threshold=ocr_text_threshold,
-        ),
-        source_path=source_path,
-        product=product,
-        document_type=document_type,
-        embedding_client=embedding_client,
-        vector_store=vector_store,
-    )
+    async with embedding_operation(embedding_client, EmbeddingOperation.INGESTION):
+        return await _ingest_parsed_document(
+            _load_canonical_document(
+                source_path,
+                product_root=product_root,
+                canonical_root=canonical_root,
+                reuse_existing_artifact=reuse_existing_artifact,
+                ocr_text_threshold=ocr_text_threshold,
+            ),
+            source_path=source_path,
+            product=product,
+            document_type=document_type,
+            embedding_client=embedding_client,
+            vector_store=vector_store,
+        )
 
 
 async def ingest_product_root(
@@ -79,12 +81,13 @@ async def ingest_product_root(
         ocr_text_threshold=ocr_text_threshold,
     )
     chunks_written = 0
-    for document in canonical_documents:
-        chunks_written += await _vectorize_canonical_document(
-            document,
-            embedding_client=embedding_client,
-            vector_store=vector_store,
-        )
+    async with embedding_operation(embedding_client, EmbeddingOperation.INGESTION):
+        for document in canonical_documents:
+            chunks_written += await _vectorize_canonical_document(
+                document,
+                embedding_client=embedding_client,
+                vector_store=vector_store,
+            )
     return IngestionSummary(
         documents_ingested=len(canonical_documents),
         chunks_written=chunks_written,

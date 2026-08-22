@@ -1,9 +1,10 @@
 import structlog
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..dependencies import get_embedding_client, get_lexical_search_store, get_vector_store
 from ..embeddings.client import EmbeddingClient
+from ..embeddings.audit import EmbeddingLimitExceededError
 from ..retrieval.confidence import assess_retrieval
 from ..retrieval.factory import build_retriever
 from ..retrieval.mode import DEFAULT_SEARCH_MODE, SearchMode
@@ -63,11 +64,17 @@ async def query_knowledge(
     retriever = build_retriever(
         request.search_mode, embedding_client, vector_store, lexical_search_store
     )
-    matches = await retriever.retrieve(
-        request.question,
-        filters=filters or None,
-        max_results=request.max_results,
-    )
+    try:
+        matches = await retriever.retrieve(
+            request.question,
+            filters=filters or None,
+            max_results=request.max_results,
+        )
+    except EmbeddingLimitExceededError as error:
+        raise HTTPException(
+            status_code=429,
+            detail="Configured embedding usage limit exceeded.",
+        ) from error
     assessment = assess_retrieval(matches, request.search_mode)
     warnings = ["No chunks matched the supplied metadata filters."] if filters and not matches else []
     warnings.extend(assessment.warnings)
