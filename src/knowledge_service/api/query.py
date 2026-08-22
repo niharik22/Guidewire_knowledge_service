@@ -4,7 +4,8 @@ from pydantic import BaseModel
 
 from ..dependencies import get_embedding_client, get_lexical_search_store, get_vector_store
 from ..embeddings.client import EmbeddingClient
-from ..retrieval.hybrid import HybridRetriever
+from ..retrieval.factory import build_retriever
+from ..retrieval.mode import DEFAULT_SEARCH_MODE, SearchMode
 from ..vector_store.store import LexicalSearchStore, VectorStore
 
 router = APIRouter()
@@ -20,6 +21,7 @@ class Filters(BaseModel):
 class QueryRequest(BaseModel):
     question: str
     filters: Filters | None = None
+    search_mode: SearchMode = DEFAULT_SEARCH_MODE
     max_results: int = 8
     include_answer: bool = True
 
@@ -41,6 +43,7 @@ class ResultItem(BaseModel):
 class QueryResponse(BaseModel):
     question: str
     filters: Filters
+    search_mode: SearchMode
     results: list[ResultItem]
     answer: str | None
     confidence: str
@@ -56,7 +59,9 @@ async def query_knowledge(
 ) -> QueryResponse:
     response_filters = request.filters or Filters()
     filters = response_filters.model_dump(exclude_none=True)
-    retriever = HybridRetriever(embedding_client, vector_store, lexical_search_store)
+    retriever = build_retriever(
+        request.search_mode, embedding_client, vector_store, lexical_search_store
+    )
     matches = await retriever.retrieve(
         request.question,
         filters=filters or None,
@@ -84,6 +89,7 @@ async def query_knowledge(
     logger.info(
         "knowledge_query_completed",
         result_count=len(results),
+        search_mode=request.search_mode,
         metadata_filters_applied=bool(filters),
         warnings_count=len(warnings),
     )
@@ -91,6 +97,7 @@ async def query_knowledge(
     return QueryResponse(
         question=request.question,
         filters=response_filters,
+        search_mode=request.search_mode,
         results=results,
         answer=None,
         confidence=_confidence(results),

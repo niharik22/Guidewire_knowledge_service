@@ -55,11 +55,62 @@ async def test_query_promotes_an_exact_identifier_found_by_lexical_retrieval() -
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
+            "/v1/knowledge/query",
+            json={
+                "question": "genExternalSchemas",
+                "search_mode": "hybrid",
+                "max_results": 2,
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["search_mode"] == "hybrid"
+    assert [result["chunk_id"] for result in body["results"]] == [
+        "exact-identifier",
+        "semantic-only",
+    ]
+
+
+async def test_query_defaults_to_semantic_search_and_reports_the_selected_mode() -> None:
+    semantic_store = InMemoryVectorStore()
+    lexical_store = InMemoryLexicalSearchStore()
+    records = [
+        _record("semantic-only", text="General integration guidance.", embedding=[1.0, 0.0]),
+        _record(
+            "exact-identifier",
+            text="Run genExternalSchemas to generate externalized schemas.",
+            embedding=[0.9, 0.1],
+        ),
+    ]
+    await semantic_store.upsert(records)
+    await lexical_store.upsert(records)
+    app = create_app()
+    app.dependency_overrides[get_embedding_client] = lambda: FixedEmbeddingClient()
+    app.dependency_overrides[get_vector_store] = lambda: semantic_store
+    app.dependency_overrides[get_lexical_search_store] = lambda: lexical_store
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
             "/v1/knowledge/query", json={"question": "genExternalSchemas", "max_results": 2}
         )
 
     assert response.status_code == 200
-    assert [result["chunk_id"] for result in response.json()["results"]] == [
-        "exact-identifier",
+    body = response.json()
+    assert body["search_mode"] == "semantic"
+    assert [result["chunk_id"] for result in body["results"]] == [
         "semantic-only",
+        "exact-identifier",
     ]
+
+
+async def test_query_rejects_an_unknown_search_mode() -> None:
+    app = create_app()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/v1/knowledge/query",
+            json={"question": "How to create custom entity?", "search_mode": "keyword-only"},
+        )
+
+    assert response.status_code == 422

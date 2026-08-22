@@ -1,6 +1,6 @@
 # 07: Hybrid lexical + semantic retrieval
 
-**What to build:** After metadata filtering, `POST /v1/knowledge/query` retrieves candidates through two complementary channels: semantic nearest-neighbor search from the existing `VectorStore`, and lexical full-text search from PostgreSQL over the same chunk text. A retrieval service merges the two candidate lists with reciprocal-rank fusion (RRF), deduplicates by `chunk_id`, and returns one cited, ranked result list. This keeps the current Postgres+pgvector deployment as the only data store: there is no separate search service and no LLM reranker.
+**What to build:** After metadata filtering, `POST /v1/knowledge/query` can retrieve candidates through two complementary channels: semantic nearest-neighbor search from the existing `VectorStore`, and lexical full-text search from PostgreSQL over the same chunk text. The caller selects `search_mode: "semantic" | "hybrid"` per request; omitted mode defaults to `semantic` in application code, not an environment variable. Hybrid mode merges the two candidate lists with reciprocal-rank fusion (RRF), deduplicates by `chunk_id`, and returns one cited, ranked result list. This keeps the current Postgres+pgvector deployment as the only data store: there is no separate search service and no LLM reranker.
 
 **Blocked by:** 06 (metadata filters on query)
 
@@ -16,6 +16,7 @@
 - [x] If either channel returns no candidates, results from the other channel are returned normally; this is not an error and does not relax caller filters
 - [x] Each final result preserves the existing full text and citation metadata contract; no caller-facing second result type is introduced
 - [x] Isolated tests cover lexical-only, semantic-only, overlapping, and metadata-filtered candidate sets using the fakes; a PostgreSQL integration test proves the GIN-backed lexical path and the merged result ordering
+- [x] The request supports `search_mode` values `semantic` and `hybrid`, defaults to `semantic`, echoes the selected mode in the response, and logs it without using a system environment variable
 
 **Out of scope:** An LLM/cross-encoder reranker, changing embedding providers or dimensions, a separate search database, and HNSW/vector-index tuning. Those remain additive performance/quality work after hybrid retrieval is measured on the full corpus.
 
@@ -24,3 +25,4 @@
 - Implemented hybrid retrieval with protocol-backed semantic and lexical adapters, deterministic RRF, and structured candidate-count logging. Existing vector tables are upgraded at service startup with a generated `search_vector` column and GIN index; no re-embedding is required.
 - Verified with `71 passed, 4 skipped` in the default suite, strict `mypy` on `src tests`, and `4 passed` against the local Postgres integration suite with `RUN_PGVECTOR_INTEGRATION=1`.
 - Implementation is complete; maintainer evaluation and a live corpus query remain before broader rollout.
+- Added the per-request `search_mode` switch. `semantic` is the code-level default for broad questions; callers opt into `hybrid` for exact identifiers, API names, commands, and error codes. The selected mode is returned and logged for evaluation.
