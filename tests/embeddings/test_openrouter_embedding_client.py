@@ -1,5 +1,9 @@
 from types import SimpleNamespace
 
+import httpx2
+import pytest
+from openai import RateLimitError
+
 from knowledge_service.embeddings.openrouter import OpenRouterEmbeddingClient
 
 
@@ -28,3 +32,37 @@ async def test_openrouter_embeddings_are_batched_to_the_provider_limit() -> None
 
     assert endpoint.batch_sizes == [128, 1]
     assert embeddings == [[float(index)] for index in range(129)]
+
+
+class RateLimitedEmbeddingsEndpoint:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def create(self, *, model: str, input: list[str]) -> SimpleNamespace:
+        self.calls += 1
+        if self.calls == 1:
+            response = httpx2.Response(
+                429,
+                headers={"retry-after": "3"},
+                request=httpx2.Request("POST", "https://openrouter.ai/api/v1/embeddings"),
+            )
+            raise RateLimitError("rate limited", response=response, body=None)
+        return SimpleNamespace(data=[SimpleNamespace(index=0, embedding=[1.0])])
+
+
+async def test_openrouter_honors_retry_after_for_rate_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = RateLimitedEmbeddingsEndpoint()
+    client = OpenRouterEmbeddingClient("test-key", "test-model", dimensions=1)
+    client._client = SimpleNamespace(embeddings=endpoint)  # type: ignore[assignment]
+    waits: list[float] = []
+
+    async def record_sleep(delay: float) -> None:
+        waits.append(delay)
+
+    monkeypatch.setattr("knowledge_service.embeddings.openrouter.asyncio.sleep", record_sleep)
+
+    assert await client.embed(["text"]) == [[1.0]]
+    assert endpoint.calls == 2
+    assert waits == [3.0]
