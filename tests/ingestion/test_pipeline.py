@@ -8,6 +8,17 @@ from knowledge_service.vector_store.fake import InMemoryVectorStore
 FIXTURE = str(Path(__file__).parent.parent / "fixtures" / "sample.pdf")
 
 
+class ArtifactCheckingEmbeddingClient:
+    def __init__(self, artifacts: list[Path]) -> None:
+        self._artifacts = artifacts
+        self.called = False
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        assert all(artifact.is_file() for artifact in self._artifacts)
+        self.called = True
+        return [[1.0] for _ in texts]
+
+
 async def test_ingest_pdf_writes_chunks_with_full_metadata_to_the_vector_store(tmp_path: Path) -> None:
     store = InMemoryVectorStore()
     embeddings = FakeEmbeddingClient()
@@ -155,3 +166,27 @@ async def test_reingesting_a_changed_source_refreshes_its_canonical_artifact(tmp
         canonical_root / "PolicyCenter" / "Config" / "guide.md"
     ).read_text()
     assert {record.text for record in store._records.values()} == {"Updated configuration text."}
+
+
+async def test_product_ingestion_materializes_every_document_before_embedding(tmp_path: Path) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    for folder in ("Admin", "Config", "Integ", "Release"):
+        source = product_root / folder / "guide.md"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(f"# {folder}\n\n{folder} guide text.\n")
+    canonical_root = tmp_path / "canonical-documents"
+    artifacts = [
+        canonical_root / "PolicyCenter" / folder / "guide.md"
+        for folder in ("Admin", "Config", "Integ", "Release")
+    ]
+    embeddings = ArtifactCheckingEmbeddingClient(artifacts)
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=canonical_root,
+        document_type_mapping={folder: folder for folder in ("Admin", "Config", "Integ", "Release")},
+        embedding_client=embeddings,
+        vector_store=InMemoryVectorStore(),
+    )
+
+    assert embeddings.called is True

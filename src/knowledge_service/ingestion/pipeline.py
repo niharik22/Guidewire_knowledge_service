@@ -22,6 +22,12 @@ class IngestionSummary:
     chunks_written: int
 
 
+@dataclass(frozen=True)
+class CanonicalDocument:
+    source: SourceDocument
+    artifact_path: Path
+
+
 async def ingest_pdf(
     path: str,
     *,
@@ -59,46 +65,77 @@ async def ingest_product_root(
     embedding_client: EmbeddingClient,
     vector_store: VectorStore,
 ) -> IngestionSummary:
-    """Ingest a product corpus through its persisted canonical Markdown artifacts."""
-    documents = discover_documents(product_root, document_type_mapping=document_type_mapping)
+    """Materialize a product corpus first, then embed and store every artifact."""
+    canonical_documents = materialize_product_root(
+        product_root,
+        canonical_root=canonical_root,
+        document_type_mapping=document_type_mapping,
+        reuse_existing_artifacts=reuse_existing_artifacts,
+    )
     chunks_written = 0
-    for document in documents:
-        chunks_written += await _ingest_source_document(
+    for document in canonical_documents:
+        chunks_written += await _vectorize_canonical_document(
             document,
-            product_root=product_root,
-            canonical_root=canonical_root,
-            reuse_existing_artifact=reuse_existing_artifacts,
             embedding_client=embedding_client,
             vector_store=vector_store,
         )
     return IngestionSummary(
-        documents_ingested=len(documents),
+        documents_ingested=len(canonical_documents),
         chunks_written=chunks_written,
     )
 
 
-async def _ingest_source_document(
+def materialize_product_root(
+    product_root: Path,
+    *,
+    canonical_root: Path,
+    document_type_mapping: dict[str, str],
+    reuse_existing_artifacts: bool = False,
+) -> list[CanonicalDocument]:
+    """Create or refresh every canonical artifact before any embedding work begins."""
+    documents = discover_documents(product_root, document_type_mapping=document_type_mapping)
+    return [
+        _materialize_source_document(
+            document,
+            product_root=product_root,
+            canonical_root=canonical_root,
+            reuse_existing_artifact=reuse_existing_artifacts,
+        )
+        for document in documents
+    ]
+
+
+async def _vectorize_canonical_document(
+    document: CanonicalDocument,
+    *,
+    embedding_client: EmbeddingClient,
+    vector_store: VectorStore,
+) -> int:
+    return await _ingest_parsed_document(
+        parse_markdown(document.artifact_path),
+        source_path=document.source.path,
+        product=document.source.product,
+        document_type=document.source.document_type,
+        embedding_client=embedding_client,
+        vector_store=vector_store,
+    )
+
+
+def _materialize_source_document(
     document: SourceDocument,
     *,
     product_root: Path,
     canonical_root: Path,
     reuse_existing_artifact: bool,
-    embedding_client: EmbeddingClient,
-    vector_store: VectorStore,
-) -> int:
-    return await _ingest_parsed_document(
-        _load_canonical_document(
-            document.path,
-            product_root=product_root,
-            canonical_root=canonical_root,
-            reuse_existing_artifact=reuse_existing_artifact,
-        ),
-        source_path=document.path,
-        product=document.product,
-        document_type=document.document_type,
-        embedding_client=embedding_client,
-        vector_store=vector_store,
+) -> CanonicalDocument:
+    artifact = canonical_artifact_path(document.path, product_root, canonical_root)
+    _load_canonical_document(
+        document.path,
+        product_root=product_root,
+        canonical_root=canonical_root,
+        reuse_existing_artifact=reuse_existing_artifact,
     )
+    return CanonicalDocument(source=document, artifact_path=artifact)
 
 
 def _load_canonical_document(

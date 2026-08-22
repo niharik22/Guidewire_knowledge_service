@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .store import VectorMatch, VectorRecord
 
+_UPSERT_BATCH_SIZE = 1000
+
 
 def _build_table(metadata: MetaData, dimensions: int, table_name: str) -> Table:
     return Table(
@@ -44,18 +46,19 @@ class PgvectorStore:
     async def upsert(self, records: list[VectorRecord]) -> None:
         if not records:
             return
-        rows = [record.model_dump() for record in records]
-        insert_stmt = pg_insert(self._table).values(rows)
-        update_columns = {
-            column.name: insert_stmt.excluded[column.name]
-            for column in self._table.columns
-            if column.name != "chunk_id"
-        }
-        stmt = insert_stmt.on_conflict_do_update(
-            index_elements=["chunk_id"], set_=update_columns
-        )
         async with self._engine.begin() as conn:
-            await conn.execute(stmt)
+            for batch in _record_batches(records):
+                rows = [record.model_dump() for record in batch]
+                insert_stmt = pg_insert(self._table).values(rows)
+                update_columns = {
+                    column.name: insert_stmt.excluded[column.name]
+                    for column in self._table.columns
+                    if column.name != "chunk_id"
+                }
+                stmt = insert_stmt.on_conflict_do_update(
+                    index_elements=["chunk_id"], set_=update_columns
+                )
+                await conn.execute(stmt)
 
     async def query(
         self,
@@ -83,3 +86,10 @@ class PgvectorStore:
                 VectorMatch(record=VectorRecord(**fields), score=1.0 - float(row["distance"]))
             )
         return matches
+
+
+def _record_batches(records: list[VectorRecord]) -> list[list[VectorRecord]]:
+    return [
+        records[start : start + _UPSERT_BATCH_SIZE]
+        for start in range(0, len(records), _UPSERT_BATCH_SIZE)
+    ]
