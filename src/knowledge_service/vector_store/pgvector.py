@@ -30,6 +30,7 @@ def _build_table(metadata: MetaData, dimensions: int, table_name: str) -> Table:
         Column("checksum", String, nullable=False),
         Column("extraction_method", String, nullable=False),
         Column("text", Text, nullable=False),
+        Column("chunk_index", Integer, nullable=True),
         Column(
             "search_vector",
             TSVECTOR,
@@ -61,6 +62,7 @@ class PgvectorStore:
                     "GENERATED ALWAYS AS (to_tsvector('english', coalesce(text, ''))) STORED"
                 )
             )
+            await conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS chunk_index integer"))
             await conn.execute(
                 text(
                     f"CREATE INDEX IF NOT EXISTS {index_name} ON {table_name} "

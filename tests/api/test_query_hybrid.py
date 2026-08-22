@@ -17,6 +17,11 @@ class FixedEmbeddingClient:
         return [[1.0, 0.0] for _ in texts]
 
 
+class ContextMustNotBeReadStore(InMemoryVectorStore):
+    async def document_records(self, document_id: str) -> list[VectorRecord]:
+        raise AssertionError("include_answer=false must not prepare synthesis context")
+
+
 def _record(chunk_id: str, *, text: str, embedding: list[float]) -> VectorRecord:
     return VectorRecord(
         chunk_id=chunk_id,
@@ -114,3 +119,22 @@ async def test_query_rejects_an_unknown_search_mode() -> None:
         )
 
     assert response.status_code == 422
+
+
+async def test_query_without_an_answer_does_not_prepare_neighbouring_context() -> None:
+    semantic_store = ContextMustNotBeReadStore()
+    record = _record("anchor", text="Schema build guidance.", embedding=[1.0, 0.0])
+    await semantic_store.upsert([record])
+    app = create_app()
+    app.dependency_overrides[get_embedding_client] = lambda: FixedEmbeddingClient()
+    app.dependency_overrides[get_vector_store] = lambda: semantic_store
+    app.dependency_overrides[get_lexical_search_store] = lambda: InMemoryLexicalSearchStore()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/v1/knowledge/query",
+            json={"question": "How is the schema built?", "include_answer": False},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] is None

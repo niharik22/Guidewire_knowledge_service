@@ -165,6 +165,7 @@ async def test_ensure_schema_upgrades_an_existing_vector_table_for_lexical_searc
                             "legacy", "legacy-document", "Run genExternalSchemas for schema output."
                         ).model_dump(),
                         "product": "PolicyCenter",
+                        "chunk_index": 2,
                     }
                 )
             ]
@@ -179,9 +180,18 @@ async def test_ensure_schema_upgrades_an_existing_vector_table_for_lexical_searc
                     "AND column_name = 'search_vector'"
                 )
             )
+            source_order_column = await connection.scalar(
+                text(
+                    "SELECT data_type FROM information_schema.columns "
+                    "WHERE table_name = 'ticket7_existing_vector_table' "
+                    "AND column_name = 'chunk_index'"
+                )
+            )
 
         assert search_column == "ALWAYS"
+        assert source_order_column == "integer"
         assert [match.record.chunk_id for match in matches] == ["legacy"]
+        assert (await store.document_records("legacy-document"))[0].chunk_index == 2
     finally:
         async with engine.begin() as connection:
             await connection.execute(text("DROP TABLE IF EXISTS ticket7_existing_vector_table"))

@@ -22,6 +22,7 @@ class ChunkInput:
     checksum: str
     extraction_method: Literal["text", "ocr"]
     text: str
+    chunk_index: int
 
 
 def chunk_document(
@@ -55,6 +56,7 @@ def chunk_document(
                     checksum=parsed.checksum,
                     extraction_method=page.extraction_method,
                     text=piece,
+                    chunk_index=index,
                 )
             )
     return chunks

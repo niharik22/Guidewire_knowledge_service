@@ -19,6 +19,9 @@ class VectorRecord(BaseModel):
     extraction_method: Literal["text", "ocr"]
     text: str
     embedding: list[float]
+    # Persisted source order within a page. Legacy rows have no value until their next
+    # metadata-only re-ingestion, so callers must not infer adjacency from chunk_id.
+    chunk_index: int | None = None
 
 
 class VectorMatch(BaseModel):

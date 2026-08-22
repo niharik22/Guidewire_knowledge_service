@@ -249,6 +249,7 @@ def _vector_record(chunk: ChunkInput, embedding: list[float]) -> VectorRecord:
         extraction_method=chunk.extraction_method,
         text=chunk.text,
         embedding=embedding,
+        chunk_index=chunk.chunk_index,
     )
 
 
@@ -264,4 +265,5 @@ def _record_metadata_matches_chunk(record: VectorRecord, chunk: ChunkInput) -> b
         and record.source_path == chunk.source_path
         and record.checksum == chunk.checksum
         and record.extraction_method == chunk.extraction_method
+        and record.chunk_index == chunk.chunk_index
     )

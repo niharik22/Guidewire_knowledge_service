@@ -339,6 +339,41 @@ async def test_unchanged_reingestion_skips_embedding_and_vector_writes(tmp_path:
     assert store.delete_stale_calls == 0
 
 
+async def test_reingestion_backfills_chunk_source_order_without_reembedding(tmp_path: Path) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    source = product_root / "Config" / "guide.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("# Guide\n\n" + "A" * 1_500)
+    embeddings = RecordingEmbeddingClient()
+    store = RecordingVectorStore()
+
+    await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Config": "Config"},
+        embedding_client=embeddings,
+        vector_store=store,
+    )
+    store._records = {
+        chunk_id: record.model_copy(update={"chunk_index": None})
+        for chunk_id, record in store._records.items()
+    }
+    store.upsert_calls = 0
+
+    summary = await ingest_product_root(
+        product_root,
+        canonical_root=tmp_path / "canonical-documents",
+        document_type_mapping={"Config": "Config"},
+        embedding_client=embeddings,
+        vector_store=store,
+    )
+
+    assert summary.chunks_written == len(store._records)
+    assert embeddings.calls == [["A" * 1_000, "A" * 650]]
+    assert store.upsert_calls == 1
+    assert {record.chunk_index for record in store._records.values()} == {0, 1}
+
+
 async def test_updated_document_embeds_only_changed_chunks_and_removes_stale_ones(
     tmp_path: Path,
 ) -> None:
