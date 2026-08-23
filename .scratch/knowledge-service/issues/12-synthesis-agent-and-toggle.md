@@ -232,3 +232,14 @@ Implemented and verified.
   the synthesis controls instead of forcing the fake client. The safe Compose
   default remains `fake`; an operator who sets `LLM_PROVIDER=openrouter` gets
   real OpenRouter-generated answers after recreating the API container.
+- Follow-up hardening after live OpenRouter verification: the provider emitted
+  visually similar Unicode citation brackets (`【chunk_id】`), which the original
+  ASCII-only validator did not see. Synthesis now canonicalizes the common
+  Unicode/full-width bracket pairs to `[chunk_id]` before validation and returns
+  that canonical form to callers. A substantive answer without at least one
+  valid evidence citation now fails safely; the fixed `No relevant documentation
+  was found for this question.` abstention remains the sole permitted uncited
+  response. The shared prompt is also now source-only and concise: code may not
+  invent classes, entry points, imports, framework setup, or language
+  conventions absent from evidence, and answers omit generic introductions and
+  evidence-selection narration unless requested.

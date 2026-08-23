@@ -68,13 +68,12 @@ async def test_treats_an_unresolvable_citation_marker_as_synthesis_failure() -> 
 
 
 async def test_an_answer_with_no_citations_at_all_succeeds_not_fails() -> None:
-    """The prompt explicitly permits saying "none of the evidence is relevant" when that's
-    true, which naturally has nothing to cite — that must not be discarded as a failure."""
+    """The fixed no-evidence answer is the only permitted uncited response."""
     matches, evidence = await _evidence_for(_record("c1", text="Set genExternalSchemas=true."))
 
     class NoCitationLLMClient:
         async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
-            return LLMResponse(content="None of the evidence addresses this question.")
+            return LLMResponse(content=NO_EVIDENCE_ANSWER)
 
     result = await synthesize_answer(
         question="How do I enable it?",
@@ -84,8 +83,65 @@ async def test_an_answer_with_no_citations_at_all_succeeds_not_fails() -> None:
         max_output_tokens=512,
     )
 
-    assert result.answer == "None of the evidence addresses this question."
+    assert result.answer == NO_EVIDENCE_ANSWER
     assert result.warning is None
+
+
+async def test_treats_an_uncited_substantive_answer_as_a_synthesis_failure() -> None:
+    matches, evidence = await _evidence_for(_record("c1", text="Set genExternalSchemas=true."))
+
+    class NoCitationLLMClient:
+        async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
+            return LLMResponse(content="Set genExternalSchemas=true in your config.")
+
+    result = await synthesize_answer(
+        question="How do I enable it?",
+        matches=matches,
+        evidence_context=evidence,  # type: ignore[arg-type]
+        llm_client=NoCitationLLMClient(),
+        max_output_tokens=512,
+    )
+
+    assert result.answer is None
+    assert result.warning == "Answer synthesis failed."
+
+
+async def test_normalizes_unicode_citation_brackets_before_validation() -> None:
+    matches, evidence = await _evidence_for(_record("c1", text="Set genExternalSchemas=true."))
+
+    class UnicodeCitationLLMClient:
+        async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
+            return LLMResponse(content="Set the flag. 【c1】")
+
+    result = await synthesize_answer(
+        question="How do I enable it?",
+        matches=matches,
+        evidence_context=evidence,  # type: ignore[arg-type]
+        llm_client=UnicodeCitationLLMClient(),
+        max_output_tokens=512,
+    )
+
+    assert result.answer == "Set the flag. [c1]"
+    assert result.warning is None
+
+
+async def test_rejects_an_unknown_unicode_citation_after_normalization() -> None:
+    matches, evidence = await _evidence_for(_record("c1", text="Set genExternalSchemas=true."))
+
+    class UnicodeCitationLLMClient:
+        async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
+            return LLMResponse(content="Set the flag. 【unknown】")
+
+    result = await synthesize_answer(
+        question="How do I enable it?",
+        matches=matches,
+        evidence_context=evidence,  # type: ignore[arg-type]
+        llm_client=UnicodeCitationLLMClient(),
+        max_output_tokens=512,
+    )
+
+    assert result.answer is None
+    assert result.warning == "Answer synthesis failed."
 
 
 async def test_treats_an_llm_error_as_synthesis_failure_not_a_raised_exception() -> None:
@@ -193,6 +249,8 @@ async def test_user_message_includes_evidence_chunk_ids_document_page_and_sectio
     assert "How do I enable it?" in user_message.content
     system_message = next(m for m in messages if m.role == "system")
     assert "documentation-synthesizer" in system_message.content.lower()
+    assert "Do not add classes, entry points, imports" in system_message.content
+    assert "Be direct and concise" in system_message.content
 
 
 def test_no_evidence_answer_is_a_fixed_deterministic_string() -> None:

@@ -24,6 +24,7 @@ logger = structlog.get_logger(__name__)
 NO_EVIDENCE_ANSWER = "No relevant documentation was found for this question."
 _SYNTHESIS_FAILED_WARNING = "Answer synthesis failed."
 _CITATION_MARKER_PATTERN = re.compile(r"\[([^\[\]]+)\]")
+_CITATION_BRACKET_TRANSLATION = str.maketrans({"【": "[", "】": "]", "［": "[", "］": "]"})
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,8 @@ async def synthesize_answer(
         logger.exception("synthesis_call_failed", evidence_chunk_ids=evidence_chunk_ids)
         return SynthesisResult(answer=None, warning=_SYNTHESIS_FAILED_WARNING)
 
-    if not _has_only_valid_citations(response.content, set(evidence_chunk_ids)):
+    answer = _validated_answer(response.content, set(evidence_chunk_ids))
+    if answer is None:
         logger.warning(
             "synthesis_citation_validation_failed",
             evidence_chunk_ids=evidence_chunk_ids,
@@ -76,15 +78,24 @@ async def synthesize_answer(
         return SynthesisResult(answer=None, warning=_SYNTHESIS_FAILED_WARNING)
 
     logger.info("synthesis_call_completed", evidence_chunk_ids=evidence_chunk_ids)
-    return SynthesisResult(answer=response.content, warning=None)
+    return SynthesisResult(answer=answer, warning=None)
 
 
-def _has_only_valid_citations(content: str, valid_chunk_ids: set[str]) -> bool:
-    """An answer with zero citation markers is not itself a failure — the prompt explicitly
-    permits saying "none of the evidence is relevant", which has nothing to cite. Only a marker
-    that fails to resolve against the evidence actually given is treated as a failure."""
-    markers = _CITATION_MARKER_PATTERN.findall(content)
-    return all(marker in valid_chunk_ids for marker in markers)
+def _validated_answer(content: str, valid_chunk_ids: set[str]) -> str | None:
+    """Return a canonical, citation-safe answer or ``None``.
+
+    Providers sometimes emit visually similar Unicode brackets despite the prompt's ASCII
+    ``[chunk_id]`` contract. Canonicalizing the common variants before validating closes that
+    bypass while keeping the public response in one predictable citation format. Any substantive
+    answer must cite evidence; only the fixed no-evidence response may be uncited.
+    """
+    canonical_content = content.translate(_CITATION_BRACKET_TRANSLATION)
+    markers = _CITATION_MARKER_PATTERN.findall(canonical_content)
+    if markers:
+        return canonical_content if all(marker in valid_chunk_ids for marker in markers) else None
+    if canonical_content.strip() == NO_EVIDENCE_ANSWER:
+        return canonical_content
+    return None
 
 
 def _build_messages(question: str, evidence_context: EvidenceContext) -> list[Message]:
