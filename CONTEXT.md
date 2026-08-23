@@ -33,8 +33,11 @@ for brevity.
 
 **Citation marker**:
 The inline `[chunk_id]` token a synthesized answer uses to point at the
-evidence chunk a sentence draws from. Resolved by the caller against the
-`results` array — there is no separate structured citations field.
+evidence chunk a sentence draws from. It is validated server-side against the
+full synthesis evidence context, which can include bounded neighbouring chunks
+not returned in the public ranked `results` array. There is no separate
+structured citations field, and callers are not required to resolve every
+marker in answer mode.
 _Avoid_: footnote, source tag, reference
 
 **`include_results`**:

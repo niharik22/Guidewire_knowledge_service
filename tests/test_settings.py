@@ -56,3 +56,27 @@ def test_treats_empty_optional_rate_card_environment_values_as_unset(monkeypatch
 
     assert settings.embedding_rate_card_version is None
     assert settings.embedding_input_cost_per_million_tokens_usd is None
+
+
+def test_generation_limits_default_to_audit_only() -> None:
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.generation_limits_enabled is False
+    assert settings.generation_max_estimated_cost_usd is None
+
+
+def test_rejects_an_enabled_generation_cost_ceiling_without_a_complete_rate_card() -> None:
+    with pytest.raises(ValidationError, match="generation cost ceiling requires"):
+        Settings(generation_limits_enabled=True, generation_max_estimated_cost_usd=Decimal("0.01"))
+
+
+def test_accepts_a_complete_generation_rate_card_and_cost_ceiling() -> None:
+    settings = Settings(
+        generation_limits_enabled=True,
+        generation_rate_card_version="2026-08-openrouter",
+        generation_input_cost_per_million_tokens_usd=Decimal("0.15"),
+        generation_output_cost_per_million_tokens_usd=Decimal("0.60"),
+        generation_max_estimated_cost_usd=Decimal("0.01"),
+    )
+
+    assert settings.generation_rate_card_version == "2026-08-openrouter"

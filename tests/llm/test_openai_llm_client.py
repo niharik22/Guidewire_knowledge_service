@@ -10,7 +10,9 @@ async def test_generate_sends_messages_and_max_tokens_and_returns_content() -> N
     async def create(**kwargs: object) -> SimpleNamespace:
         captured.update(kwargs)
         return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="Set the flag [c1]."))]
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Set the flag [c1]."))],
+            model="provider-model",
+            usage=SimpleNamespace(prompt_tokens=12, completion_tokens=8),
         )
 
     client = OpenAILLMClient("test-key", "test-model")
@@ -25,3 +27,7 @@ async def test_generate_sends_messages_and_max_tokens_and_returns_content() -> N
     assert response.content == "Set the flag [c1]."
     assert captured["model"] == "test-model"
     assert captured["max_tokens"] == 256
+    assert response.usage is not None
+    assert response.usage.model == "provider-model"
+    assert response.usage.prompt_tokens == 12
+    assert response.usage.completion_tokens == 8

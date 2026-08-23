@@ -11,6 +11,8 @@ async def test_generate_separates_the_system_message_and_returns_text_content() 
         captured.update(kwargs)
         return SimpleNamespace(
             content=[SimpleNamespace(type="text", text="Set the flag [c1]."), ],
+            model="provider-model",
+            usage=SimpleNamespace(input_tokens=12, output_tokens=8),
         )
 
     client = AnthropicLLMClient("test-key", "test-model")
@@ -31,3 +33,7 @@ async def test_generate_separates_the_system_message_and_returns_text_content() 
     assert captured["max_tokens"] == 256
     assert captured["system"] == "You are a synthesizer."
     assert captured["messages"] == [{"role": "user", "content": "How do I enable it?"}]
+    assert response.usage is not None
+    assert response.usage.model == "provider-model"
+    assert response.usage.prompt_tokens == 12
+    assert response.usage.completion_tokens == 8

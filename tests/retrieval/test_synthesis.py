@@ -184,6 +184,25 @@ async def test_treats_a_hung_llm_call_as_a_synthesis_failure() -> None:
     assert result.warning == "Answer synthesis failed."
 
 
+async def test_treats_a_cancelled_llm_call_as_a_synthesis_failure() -> None:
+    matches, evidence = await _evidence_for(_record("c1", text="Set genExternalSchemas=true."))
+
+    class CancelledLLMClient:
+        async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
+            raise asyncio.CancelledError()
+
+    result = await synthesize_answer(
+        question="How do I enable it?",
+        matches=matches,
+        evidence_context=evidence,  # type: ignore[arg-type]
+        llm_client=CancelledLLMClient(),
+        max_output_tokens=512,
+    )
+
+    assert result.answer is None
+    assert result.warning == "Answer synthesis failed."
+
+
 async def test_fake_synthesis_handles_brackets_without_invalid_citation_failure() -> None:
     matches, evidence = await _evidence_for(_record("c1", text="Set [enable] to true."))
 

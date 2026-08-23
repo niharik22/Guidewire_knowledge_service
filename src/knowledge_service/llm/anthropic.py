@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from anthropic import AsyncAnthropic
 
-from .client import LLMResponse, Message
+from .client import GenerationUsage, LLMResponse, Message
 
 
 class AnthropicLLMClient:
@@ -20,6 +20,14 @@ class AnthropicLLMClient:
     def __init__(self, api_key: str, model: str) -> None:
         self._client = AsyncAnthropic(api_key=api_key)
         self._model = model
+
+    @property
+    def provider(self) -> str:
+        return "anthropic"
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
         system_text = "\n\n".join(message.content for message in messages if message.role == "system")
@@ -35,5 +43,11 @@ class AnthropicLLMClient:
             messages=cast(Any, conversation),
         )
         return LLMResponse(
-            content="".join(block.text for block in response.content if block.type == "text")
+            content="".join(block.text for block in response.content if block.type == "text"),
+            usage=GenerationUsage(
+                provider=self.provider,
+                model=getattr(response, "model", None),
+                prompt_tokens=getattr(getattr(response, "usage", None), "input_tokens", None),
+                completion_tokens=getattr(getattr(response, "usage", None), "output_tokens", None),
+            ),
         )

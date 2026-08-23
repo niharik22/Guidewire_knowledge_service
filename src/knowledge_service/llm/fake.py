@@ -1,6 +1,7 @@
 import re
+from decimal import Decimal
 
-from .client import LLMResponse, Message
+from .client import GenerationUsage, LLMResponse, Message
 
 _CHUNK_ID_PATTERN = re.compile(r'chunk_id="([^"]+)"')
 
@@ -18,6 +19,14 @@ class FakeLLMClient:
     def __init__(self, *, citation_chunk_id: str | None = None) -> None:
         self._citation_chunk_id_override = citation_chunk_id
 
+    @property
+    def provider(self) -> str:
+        return "fake"
+
+    @property
+    def model(self) -> str:
+        return "deterministic"
+
     async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
         last_user_message = next((m.content for m in reversed(messages) if m.role == "user"), "")
         chunk_id = self._citation_chunk_id_override or _first_evidence_chunk_id(last_user_message)
@@ -28,7 +37,14 @@ class FakeLLMClient:
         content = f"Fake answer for: {question}" if question else "Fake answer."
         if chunk_id is not None:
             content = f"{content} [{chunk_id}]"
-        return LLMResponse(content=content)
+        return LLMResponse(
+            content=content,
+            usage=GenerationUsage(
+                provider=self.provider,
+                model=self.model,
+                billed_cost_usd=Decimal("0"),
+            ),
+        )
 
 
 def _first_evidence_chunk_id(text: str) -> str | None:

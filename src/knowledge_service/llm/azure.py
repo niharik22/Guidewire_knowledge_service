@@ -10,7 +10,7 @@ from typing import Any, cast
 
 from openai import AsyncAzureOpenAI
 
-from .client import LLMResponse, Message
+from .client import GenerationUsage, LLMResponse, Message
 
 
 class AzureOpenAILLMClient:
@@ -22,6 +22,14 @@ class AzureOpenAILLMClient:
         )
         self._deployment = deployment
 
+    @property
+    def provider(self) -> str:
+        return "azure"
+
+    @property
+    def model(self) -> str:
+        return self._deployment
+
     async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
         response = await self._client.chat.completions.create(
             model=self._deployment,
@@ -31,4 +39,13 @@ class AzureOpenAILLMClient:
                 [{"role": message.role, "content": message.content} for message in messages],
             ),
         )
-        return LLMResponse(content=response.choices[0].message.content or "")
+        usage = getattr(response, "usage", None)
+        return LLMResponse(
+            content=response.choices[0].message.content or "",
+            usage=GenerationUsage(
+                provider=self.provider,
+                model=getattr(response, "model", None),
+                prompt_tokens=getattr(usage, "prompt_tokens", None),
+                completion_tokens=getattr(usage, "completion_tokens", None),
+            ),
+        )

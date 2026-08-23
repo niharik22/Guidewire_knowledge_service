@@ -15,7 +15,8 @@ from importlib import resources
 
 import structlog
 
-from ..llm.client import LLMClient, Message
+from ..llm.audit import GenerationLimitExceededError, GenerationTimedOutError
+from ..llm.client import LLMClient, Message, TimeoutOwningLLMClient
 from ..vector_store.store import VectorMatch
 from .context import EvidenceContext
 
@@ -23,6 +24,7 @@ logger = structlog.get_logger(__name__)
 
 NO_EVIDENCE_ANSWER = "No relevant documentation was found for this question."
 _SYNTHESIS_FAILED_WARNING = "Answer synthesis failed."
+_GENERATION_LIMIT_WARNING = "Configured generation usage limit exceeded."
 _CITATION_MARKER_PATTERN = re.compile(r"\[([^\[\]]+)\]")
 _CITATION_BRACKET_TRANSLATION = str.maketrans({"【": "[", "】": "]", "［": "[", "］": "]"})
 
@@ -56,14 +58,30 @@ async def synthesize_answer(
         evidence_chunk_ids=evidence_chunk_ids,
     )
     try:
-        async with asyncio.timeout(timeout_seconds):
+        if isinstance(llm_client, TimeoutOwningLLMClient) and llm_client.owns_timeout:
             response = await llm_client.generate(messages=messages, max_tokens=max_output_tokens)
+        else:
+            async with asyncio.timeout(timeout_seconds):
+                response = await llm_client.generate(messages=messages, max_tokens=max_output_tokens)
+    except GenerationLimitExceededError:
+        logger.warning("synthesis_generation_limit_exceeded")
+        return SynthesisResult(answer=None, warning=_GENERATION_LIMIT_WARNING)
+    except GenerationTimedOutError:
+        logger.warning(
+            "synthesis_call_timed_out",
+            timeout_seconds=timeout_seconds,
+            evidence_chunk_ids=evidence_chunk_ids,
+        )
+        return SynthesisResult(answer=None, warning=_SYNTHESIS_FAILED_WARNING)
     except TimeoutError:
         logger.warning(
             "synthesis_call_timed_out",
             timeout_seconds=timeout_seconds,
             evidence_chunk_ids=evidence_chunk_ids,
         )
+        return SynthesisResult(answer=None, warning=_SYNTHESIS_FAILED_WARNING)
+    except asyncio.CancelledError:
+        logger.warning("synthesis_call_cancelled", evidence_chunk_ids=evidence_chunk_ids)
         return SynthesisResult(answer=None, warning=_SYNTHESIS_FAILED_WARNING)
     except Exception:
         logger.exception("synthesis_call_failed", evidence_chunk_ids=evidence_chunk_ids)

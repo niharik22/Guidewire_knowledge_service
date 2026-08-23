@@ -1,8 +1,10 @@
 import asyncio
+from decimal import Decimal
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
+from structlog.testing import capture_logs
 
 from knowledge_service.dependencies import (
     get_app_settings,
@@ -13,6 +15,7 @@ from knowledge_service.dependencies import (
 )
 from knowledge_service.embeddings.fake import FakeEmbeddingClient
 from knowledge_service.llm.client import LLMResponse, Message
+from knowledge_service.llm.audit import GenerationRateCard, GenerationUsageAuditor
 from knowledge_service.llm.fake import FakeLLMClient
 from knowledge_service.main import create_app
 from knowledge_service.vector_store.pgvector import PgvectorStore
@@ -36,7 +39,11 @@ async def _seeded_app(
 ) -> FastAPI:
     app = create_app()
     app.state.embedding_client = FakeEmbeddingClient()
-    app.state.llm_client = llm_client if llm_client is not None else FakeLLMClient()
+    app.state.llm_client = (
+        llm_client
+        if llm_client is not None
+        else GenerationUsageAuditor(FakeLLMClient(), timeout_seconds=synthesis_timeout_seconds)
+    )
     app.state.settings = app.state.settings.model_copy(
         update={
             "synthesis_enabled": synthesis_enabled,
@@ -85,11 +92,12 @@ async def _cleanup(app: FastAPI) -> None:
 async def test_include_answer_true_synthesizes_a_cited_answer_and_keeps_results() -> None:
     app = await _seeded_app()
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            response = await client.post(
-                "/v1/knowledge/query",
-                json={"question": "How do I enable genExternalSchemas?"},
-            )
+        with capture_logs() as logs:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.post(
+                    "/v1/knowledge/query",
+                    json={"question": "How do I enable genExternalSchemas?"},
+                )
     finally:
         await _cleanup(app)
 
@@ -100,6 +108,7 @@ async def test_include_answer_true_synthesizes_a_cited_answer_and_keeps_results(
     assert len(body["results"]) == 1
     assert body["results"][0]["chunk_id"] == "c1"
     assert body["warnings"] == []
+    assert any(event["event"] == "generation_usage_recorded" for event in logs)
 
 
 async def test_include_answer_false_never_calls_the_llm() -> None:
@@ -241,3 +250,32 @@ async def test_synthesis_timeout_never_fails_the_request_and_keeps_results() -> 
     assert body["answer"] is None
     assert len(body["results"]) == 1
     assert "Answer synthesis failed." in body["warnings"]
+
+
+async def test_generation_cost_ceiling_keeps_retrieval_results_and_returns_a_clear_warning() -> None:
+    audited_client = GenerationUsageAuditor(
+        RaisesIfCalledLLMClient(),
+        timeout_seconds=1,
+        limits_enabled=True,
+        rate_card=GenerationRateCard(
+            version="test-card",
+            input_cost_per_million_tokens_usd=Decimal("1"),
+            output_cost_per_million_tokens_usd=Decimal("1"),
+        ),
+        max_estimated_cost_usd=Decimal("0.000001"),
+    )
+    app = await _seeded_app(llm_client=audited_client)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(
+                "/v1/knowledge/query",
+                json={"question": "How do I enable genExternalSchemas?"},
+            )
+    finally:
+        await _cleanup(app)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["answer"] is None
+    assert len(body["results"]) == 1
+    assert "Configured generation usage limit exceeded." in body["warnings"]

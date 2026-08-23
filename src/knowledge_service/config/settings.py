@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     # Application-level deadline for one synthesis call. This bounds provider stalls even when
     # an adapter's own client timeout is absent or longer than the HTTP request budget.
     synthesis_timeout_seconds: float = Field(default=60, gt=0)
+    # Optional per-call synthesis cost ceiling. Output and timeout limits above always apply;
+    # this switch only controls whether the configured monetary preflight is enforced.
+    generation_limits_enabled: bool = False
+    generation_rate_card_version: str | None = None
+    generation_input_cost_per_million_tokens_usd: Decimal | None = None
+    generation_output_cost_per_million_tokens_usd: Decimal | None = None
+    generation_max_estimated_cost_usd: Decimal | None = None
 
     documents_root: str = "GuidewireCloudDocs"
     canonical_documents_root: str = "canonical-documents"
@@ -62,7 +69,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     @model_validator(mode="after")
-    def validate_embedding_cost_controls(self) -> "Settings":
+    def validate_cost_controls(self) -> "Settings":
         has_rate_card = (
             self.embedding_rate_card_version is not None
             and self.embedding_input_cost_per_million_tokens_usd is not None
@@ -82,6 +89,31 @@ class Settings(BaseSettings):
             raise ValueError(
                 "EMBEDDING_RATE_CARD_VERSION and EMBEDDING_INPUT_COST_PER_MILLION_TOKENS_USD "
                 "must be configured together."
+            )
+        generation_has_rate_card = (
+            self.generation_rate_card_version is not None
+            and self.generation_input_cost_per_million_tokens_usd is not None
+            and self.generation_output_cost_per_million_tokens_usd is not None
+        )
+        generation_rate_card_values = (
+            self.generation_rate_card_version,
+            self.generation_input_cost_per_million_tokens_usd,
+            self.generation_output_cost_per_million_tokens_usd,
+        )
+        if any(value is not None for value in generation_rate_card_values) and not generation_has_rate_card:
+            raise ValueError(
+                "GENERATION_RATE_CARD_VERSION, GENERATION_INPUT_COST_PER_MILLION_TOKENS_USD, "
+                "and GENERATION_OUTPUT_COST_PER_MILLION_TOKENS_USD must be configured together."
+            )
+        if (
+            self.generation_limits_enabled
+            and self.generation_max_estimated_cost_usd is not None
+            and not generation_has_rate_card
+        ):
+            raise ValueError(
+                "A generation cost ceiling requires GENERATION_RATE_CARD_VERSION, "
+                "GENERATION_INPUT_COST_PER_MILLION_TOKENS_USD, and "
+                "GENERATION_OUTPUT_COST_PER_MILLION_TOKENS_USD."
             )
         return self
 

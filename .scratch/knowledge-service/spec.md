@@ -45,6 +45,7 @@ A standalone, Dockerized Knowledge Service exposing an HTTP API. It ingests a st
 28. As an operator, I want structured logs with a request correlation ID on every query and ingestion run, so that failures and slow requests can be traced.
 29. As a future consumer (e.g. an RCA Orchestrator), I want to call this service over plain HTTP with a stable JSON contract, so that I can integrate it without adopting any service-specific client library or protocol.
 30. As a developer, I want no code path that branches on a specific product name (e.g. `"PolicyCenter"`), so that the service stays genuinely product-agnostic rather than only nominally so.
+31. As an operator, I want metadata-only, structured generation-usage events for documentation-synthesizer calls, with an optional server-owned cost ceiling, so that I can observe and deliberately control LLM spending without exposing documentation or answers in audit data.
 
 ## Implementation Decisions
 
@@ -61,6 +62,7 @@ A standalone, Dockerized Knowledge Service exposing an HTTP API. It ingests a st
 - **Confidence model**: derived from retrieval signal — top result score, score spread across results, and whether any returned result has `extraction_method: "ocr"` — not from LLM self-reported confidence.
 - **Hybrid retrieval**: after metadata filtering, a retrieval service combines lexical candidates from PostgreSQL full-text search and semantic candidates from pgvector using reciprocal-rank fusion. Both indexes and chunk metadata remain in the same Postgres database; lexical retrieval never calls an embedding or LLM provider.
 - **Synthesis context expansion**: after retrieval selects ranked anchors, it may prepare bounded windows of adjacent chunks from the same document/page/section for synthesis. This does not change the public ranked-results response or grant the LLM database/search access.
+- **Generation usage audit and optional cost ceiling**: every dispatched `LLMClient` call emits a metadata-only structured log event; Ticket 16 does not persist generation usage in Postgres. Provider-reported prompt/completion tokens and billed cost are retained when available, while rate-card estimates are explicitly distinct. `SYNTHESIS_MAX_OUTPUT_TOKENS` and `SYNTHESIS_TIMEOUT_SECONDS` are always-on safety settings. `GENERATION_LIMITS_ENABLED` defaults to `false` and only enables an optional, configured generation cost ceiling; a blocked synthesis call returns retrieval results with `answer: null` and a warning rather than failing the query. Prompt-size policy remains Ticket 15.
 - **API contract — `POST /v1/knowledge/query`**:
   - Request: `question` (string), `filters` (`product`, `document_type`, `version`, all optional), `max_results` (int), `include_answer` (bool, default `true`).
   - Response: `question`, `filters` (echoed), `results[]` (each with `chunk_id`, `document_id`, `title`, `product`, `document_type`, `version`, `section`, `page`, `score`, `extraction_method`, `text` — full chunk text, not a snippet), `answer` (nullable string), `confidence` (`HIGH`/`MEDIUM`/`LOW`, retrieval-signal-derived), `warnings[]` (strings — e.g. OCR-derived results present, filter relaxed).
