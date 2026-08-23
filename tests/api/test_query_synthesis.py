@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -26,12 +28,20 @@ class RaisesIfCalledLLMClient:
         raise AssertionError("LLMClient.generate must not be called")
 
 
-async def _seeded_app(*, llm_client: object = None, synthesis_enabled: bool = True) -> FastAPI:
+async def _seeded_app(
+    *,
+    llm_client: object = None,
+    synthesis_enabled: bool = True,
+    synthesis_timeout_seconds: float = 60,
+) -> FastAPI:
     app = create_app()
     app.state.embedding_client = FakeEmbeddingClient()
     app.state.llm_client = llm_client if llm_client is not None else FakeLLMClient()
     app.state.settings = app.state.settings.model_copy(
-        update={"synthesis_enabled": synthesis_enabled}
+        update={
+            "synthesis_enabled": synthesis_enabled,
+            "synthesis_timeout_seconds": synthesis_timeout_seconds,
+        }
     )
     store = PgvectorStore(app.state.engine, dimensions=16, table_name=TABLE_NAME)
     await store.ensure_schema()
@@ -161,6 +171,7 @@ async def test_include_results_false_returns_empty_results_but_keeps_the_answer(
     body = response.json()
     assert body["results"] == []
     assert body["answer"] is not None
+    assert "Set genExternalSchemas=true" not in body["answer"]
 
 
 async def test_include_results_false_stays_empty_even_when_synthesis_fails() -> None:
@@ -191,6 +202,31 @@ async def test_synthesis_failure_never_fails_the_request_and_keeps_results() -> 
             raise RuntimeError("provider unavailable")
 
     app = await _seeded_app(llm_client=FailingLLMClient())
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(
+                "/v1/knowledge/query",
+                json={"question": "How do I enable genExternalSchemas?"},
+            )
+    finally:
+        await _cleanup(app)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["answer"] is None
+    assert len(body["results"]) == 1
+    assert "Answer synthesis failed." in body["warnings"]
+
+
+async def test_synthesis_timeout_never_fails_the_request_and_keeps_results() -> None:
+    class HangingLLMClient:
+        async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+    app = await _seeded_app(
+        llm_client=HangingLLMClient(), synthesis_timeout_seconds=0.01
+    )
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.post(

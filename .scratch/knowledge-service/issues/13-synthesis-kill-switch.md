@@ -4,7 +4,7 @@
 
 **Blocked by:** 12 (synthesis agent + include_answer toggle)
 
-**Status:** implemented (as part of ticket 12)
+**Status:** needs-triage
 
 - [x] A `SYNTHESIS_ENABLED` environment variable, when set to false, suppresses all synthesis calls regardless of each request's `include_answer` value
 - [x] With the kill switch off, `answer` is always `null` and no `LLMClient` call is made, even when a caller sets `include_answer: true`

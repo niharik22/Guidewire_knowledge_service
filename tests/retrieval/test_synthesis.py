@@ -1,3 +1,5 @@
+import asyncio
+
 from knowledge_service.llm.client import LLMResponse, Message
 from knowledge_service.llm.fake import FakeLLMClient
 from knowledge_service.retrieval.context import EvidenceContextBuilder
@@ -103,6 +105,44 @@ async def test_treats_an_llm_error_as_synthesis_failure_not_a_raised_exception()
 
     assert result.answer is None
     assert result.warning == "Answer synthesis failed."
+
+
+async def test_treats_a_hung_llm_call_as_a_synthesis_failure() -> None:
+    matches, evidence = await _evidence_for(_record("c1", text="Set genExternalSchemas=true."))
+
+    class HangingLLMClient:
+        async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+    result = await synthesize_answer(
+        question="How do I enable it?",
+        matches=matches,
+        evidence_context=evidence,  # type: ignore[arg-type]
+        llm_client=HangingLLMClient(),
+        max_output_tokens=512,
+        timeout_seconds=0.01,
+    )
+
+    assert result.answer is None
+    assert result.warning == "Answer synthesis failed."
+
+
+async def test_fake_synthesis_handles_brackets_without_invalid_citation_failure() -> None:
+    matches, evidence = await _evidence_for(_record("c1", text="Set [enable] to true."))
+
+    result = await synthesize_answer(
+        question="How does [enable] work?",
+        matches=matches,
+        evidence_context=evidence,  # type: ignore[arg-type]
+        llm_client=FakeLLMClient(),
+        max_output_tokens=512,
+        timeout_seconds=1,
+    )
+
+    assert result.answer is not None
+    assert "[c1]" in result.answer
+    assert result.warning is None
 
 
 async def test_passes_the_configured_max_output_tokens_through_to_the_llm_call() -> None:

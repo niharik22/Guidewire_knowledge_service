@@ -21,9 +21,11 @@ class FakeLLMClient:
     async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
         last_user_message = next((m.content for m in reversed(messages) if m.role == "user"), "")
         chunk_id = self._citation_chunk_id_override or _first_evidence_chunk_id(last_user_message)
-        # No brackets outside the citation marker itself: synthesis code treats every
-        # bracket-wrapped token in a real response as an attempted citation.
-        content = f"Fake answer for: {last_user_message}"
+        # Do not echo the evidence-bearing request message: that would leak document text when
+        # callers use include_results=false. Square brackets are reserved for citation markers,
+        # so normalise them in the echoed question to keep the fake response validly cited.
+        question = _question_from_user_message(last_user_message)
+        content = f"Fake answer for: {question}" if question else "Fake answer."
         if chunk_id is not None:
             content = f"{content} [{chunk_id}]"
         return LLMResponse(content=content)
@@ -32,3 +34,10 @@ class FakeLLMClient:
 def _first_evidence_chunk_id(text: str) -> str | None:
     match = _CHUNK_ID_PATTERN.search(text)
     return match.group(1) if match else None
+
+
+def _question_from_user_message(text: str) -> str:
+    question, _, _ = text.partition("\n\nEvidence:")
+    if question.startswith("Question: "):
+        question = question.removeprefix("Question: ")
+    return question.replace("[", "(").replace("]", ")")

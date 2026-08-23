@@ -7,6 +7,7 @@ outside the evidence it was given) never raises: callers get a ``SynthesisResult
 ``answer=None`` and a warning instead, so a synthesis failure never fails the whole query.
 """
 
+import asyncio
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -38,6 +39,7 @@ async def synthesize_answer(
     evidence_context: EvidenceContext,
     llm_client: LLMClient,
     max_output_tokens: int,
+    timeout_seconds: float = 60,
 ) -> SynthesisResult:
     """Compose a cited answer from evidence already retrieved. Callers must not invoke this
     with zero matches — that case has no evidence to synthesize from and is handled by the
@@ -53,7 +55,15 @@ async def synthesize_answer(
         evidence_chunk_ids=evidence_chunk_ids,
     )
     try:
-        response = await llm_client.generate(messages=messages, max_tokens=max_output_tokens)
+        async with asyncio.timeout(timeout_seconds):
+            response = await llm_client.generate(messages=messages, max_tokens=max_output_tokens)
+    except TimeoutError:
+        logger.warning(
+            "synthesis_call_timed_out",
+            timeout_seconds=timeout_seconds,
+            evidence_chunk_ids=evidence_chunk_ids,
+        )
+        return SynthesisResult(answer=None, warning=_SYNTHESIS_FAILED_WARNING)
     except Exception:
         logger.exception("synthesis_call_failed", evidence_chunk_ids=evidence_chunk_ids)
         return SynthesisResult(answer=None, warning=_SYNTHESIS_FAILED_WARNING)

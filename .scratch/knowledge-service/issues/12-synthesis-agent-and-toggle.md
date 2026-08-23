@@ -4,7 +4,7 @@
 
 **Blocked by:** 06 (metadata filters on query), 08 (neighbouring-chunk context expansion)
 
-**Status:** ready-for-agent
+**Status:** needs-triage
 
 - [x] When `include_answer: true` (default) on `POST /v1/knowledge/query`, and `SYNTHESIS_ENABLED` is true, and retrieval returned at least one match, the retrieval service's top-K ranked anchors plus their bounded neighbouring context (ticket 8's `EvidenceContext`) are passed to the `documentation-synthesizer` agent in a single call and `answer` is populated with a composed prose response citing evidence inline as `[chunk_id]` markers
 - [x] When `include_answer: false`, `answer` is `null` and no `LLMClient` call is made
@@ -155,7 +155,7 @@ point is genuinely settled.
     token ceiling (point 13) are still enforced in code, not by asking the
     model to self-police.
 
-## Status
+## Completion notes
 
 Implemented and verified.
 
@@ -216,3 +216,15 @@ Implemented and verified.
   marker, matching what decision 7 literally specified. Both fixes are
   covered by updated tests; the full suite (147 passed, mypy clean) was
   re-run after applying them.
+- Follow-up review found and resolved a provider-stall gap: synthesis now has a
+  server-owned `SYNTHESIS_TIMEOUT_SECONDS` deadline (default 60 seconds). A
+  timeout is handled identically to any other synthesis failure: retrieval
+  still returns `200`, `answer` is `null`, and the warning is appended.
+- The deterministic fake no longer echoes the evidence-bearing request message.
+  It returns a question-only response, normalizes ordinary square brackets so
+  they cannot be mistaken for citations, and adds only its selected citation
+  marker. This keeps `include_results: false` from leaking raw evidence through
+  the fake answer and makes bracketed source text safe in default tests.
+- Follow-up verification: 23 focused synthesis tests pass, the deterministic
+  suite passes with 144 tests and 7 intentionally skipped Docker-only tests,
+  and mypy is clean across 91 source files. No provider call was made.

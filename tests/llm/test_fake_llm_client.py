@@ -38,6 +38,22 @@ async def test_default_response_cites_the_first_evidence_chunk_id() -> None:
     assert "[c3f1a9]" in response.content
 
 
+async def test_default_response_does_not_echo_evidence_or_bracketed_question_text() -> None:
+    client = FakeLLMClient()
+    question = (
+        "Question: How does [enable] work?\n\nEvidence:\n"
+        f"{_evidence_message('c3f1a9', 'Do not expose [this evidence] in the answer.')}"
+    )
+
+    response = await client.generate(
+        messages=[Message(role="user", content=question)], max_tokens=512
+    )
+
+    assert "[c3f1a9]" in response.content
+    assert "[enable]" not in response.content
+    assert "Do not expose [this evidence]" not in response.content
+
+
 async def test_response_has_no_citation_when_no_evidence_is_present() -> None:
     client = FakeLLMClient()
     messages = [Message(role="user", content="What is the retry policy?")]

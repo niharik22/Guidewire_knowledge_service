@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # downstream by another LLM in the larger application, which can need full implementation
     # detail rather than a short summary.
     synthesis_max_output_tokens: int = 4096
+    # Application-level deadline for one synthesis call. This bounds provider stalls even when
+    # an adapter's own client timeout is absent or longer than the HTTP request budget.
+    synthesis_timeout_seconds: float = Field(default=60, gt=0)
 
     documents_root: str = "GuidewireCloudDocs"
     canonical_documents_root: str = "canonical-documents"

@@ -127,6 +127,7 @@ async def query_knowledge(
                 evidence_context=evidence_context,
                 llm_client=llm_client,
                 max_output_tokens=settings.synthesis_max_output_tokens,
+                timeout_seconds=settings.synthesis_timeout_seconds,
             )
             answer = synthesis_result.answer
             if synthesis_result.warning:
