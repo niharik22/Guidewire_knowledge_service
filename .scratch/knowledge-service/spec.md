@@ -27,6 +27,9 @@ A standalone, Dockerized Knowledge Service exposing an HTTP API. It ingests a st
 13. As an operator, I want to trigger ingestion for a product either via a CLI script or via an HTTP endpoint, both running the same pipeline code, so that the initial corpus load and later incremental additions use one consistent path.
 14. As a caller, I want `POST /v1/knowledge/documents` to return immediately with a job acknowledgment rather than blocking until ingestion finishes, so that a large ingestion run doesn't tie up an HTTP request for minutes.
 15. As a caller, I want to send a natural-language question with optional `product`/`document_type`/`version` filters to `POST /v1/knowledge/query`, so that I get answers scoped to the right documentation subset.
+15a. As a caller, I want queries to combine exact lexical matches with semantic matches, so that API names and error codes remain findable without losing natural-language retrieval.
+15b. As a caller, I want a synthesized answer to receive neighbouring evidence chunks when the answer crosses a chunk boundary, so that it can remain grounded without broadening its search arbitrarily.
+15c. As a caller, I want an overly long question rejected clearly before an embedding-provider call, so that provider model limits do not become an opaque external error or an avoidable cost.
 16. As a caller, I want each result to include the full chunk text (not a truncated snippet), so that I can see the actual documented behavior without a follow-up fetch.
 17. As a caller, I want each result to include its citation metadata (`document_id`, `title`, `product`, `document_type`, `version`, `section`, `page`, `chunk_id`), so that I can point back to the exact source when using this as evidence.
 18. As a caller, I want a response-level `confidence` derived from retrieval signal (top score, score spread, presence of OCR-derived results), so that I'm not relying on an LLM's self-reported confidence.
@@ -56,12 +59,15 @@ A standalone, Dockerized Knowledge Service exposing an HTTP API. It ingests a st
 - **Provider abstractions**: three swappable `Protocol`-based abstractions — `EmbeddingClient`, `LLMClient`, `VectorStore` — each with a real adapter (embedding provider TBD/pluggable; pgvector for the store) and a fake/deterministic adapter used in tests. No concrete embedding or LLM provider is locked in by this spec; the abstraction is the deliverable, with one working adapter wired in to prove it end-to-end.
 - **Synthesis agent is first-class**: the `documentation-synthesizer` agent is implemented as part of this build, not deferred. It is invoked when `include_answer: true` on the query request (default `true`). A service-level `SYNTHESIS_ENABLED` environment variable acts as a hard override, independent of the per-request flag. When synthesis doesn't run (flag false, or kill switch on), `answer` is `null` and the rest of the response is unaffected.
 - **Confidence model**: derived from retrieval signal — top result score, score spread across results, and whether any returned result has `extraction_method: "ocr"` — not from LLM self-reported confidence.
+- **Hybrid retrieval**: after metadata filtering, a retrieval service combines lexical candidates from PostgreSQL full-text search and semantic candidates from pgvector using reciprocal-rank fusion. Both indexes and chunk metadata remain in the same Postgres database; lexical retrieval never calls an embedding or LLM provider.
+- **Synthesis context expansion**: after retrieval selects ranked anchors, it may prepare bounded windows of adjacent chunks from the same document/page/section for synthesis. This does not change the public ranked-results response or grant the LLM database/search access.
 - **API contract — `POST /v1/knowledge/query`**:
   - Request: `question` (string), `filters` (`product`, `document_type`, `version`, all optional), `max_results` (int), `include_answer` (bool, default `true`).
   - Response: `question`, `filters` (echoed), `results[]` (each with `chunk_id`, `document_id`, `title`, `product`, `document_type`, `version`, `section`, `page`, `score`, `extraction_method`, `text` — full chunk text, not a snippet), `answer` (nullable string), `confidence` (`HIGH`/`MEDIUM`/`LOW`, retrieval-signal-derived), `warnings[]` (strings — e.g. OCR-derived results present, filter relaxed).
+  - Before an embedding call, the service validates the supplied question against a server-owned, model-aware input-size limit. An oversized question receives a clear `400` response; the rejected question text is never written to logs or usage events. This validation limit is distinct from Ticket 14's operation-wide audit/budget controls.
 - **API contract — `POST /v1/knowledge/documents`**:
   - Request: `product` (string, matches a corpus root).
-  - Response: `product`, `status: "accepted"`, `job_id`, `documents_queued`.
+  - Response: `product`, `status: "accepted"`, `job_id`, `documents_queued` (`null` on immediate acknowledgement; the background preflight logs the eventual count).
 - **Product-agnostic discipline**: no code branches on a specific product's name. `product` flows through the folder-mapping config, the metadata schema, the vector store's filterable column, and the API filter purely as data. Adding ClaimCenter later means adding a `ClaimCenter/` corpus folder (and, if its categories differ, a config entry) — no code change.
 
 ## Testing Decisions
@@ -78,7 +84,7 @@ Two seams, both used:
 ## Out of Scope
 
 - MCP server/client adapter for this service (HTTP only for this spec; an MCP wrapper may be added later as a separate, additive layer).
-- Hybrid/lexical search and reranking (explicitly deferred, matching the source PRD).
+- LLM/cross-encoder reranking and vector-index performance tuning (hybrid lexical + semantic retrieval is in scope; these remain additive follow-up work).
 - Actually ingesting ClaimCenter documentation (the contracts and code must support it; no ClaimCenter documents are ingested as part of this spec).
 - The RCA Orchestrator or any other consuming service's integration code.
 - Any human-facing UI or dashboard.

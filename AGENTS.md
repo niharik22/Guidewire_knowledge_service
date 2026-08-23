@@ -13,3 +13,7 @@ Default five canonical roles (needs-triage, needs-info, ready-for-agent, ready-f
 ### Domain docs
 
 Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Secrets
+
+Treat `.env` and `.env.*` files as opaque secret stores. Use variable names from `.env.example` or supplied environment configuration; do not read, print, edit, stage, or commit actual environment files. Confirm only `.env.example` is staged when a change touches environment configuration.
