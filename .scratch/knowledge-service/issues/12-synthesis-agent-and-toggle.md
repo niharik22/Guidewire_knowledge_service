@@ -228,3 +228,7 @@ Implemented and verified.
 - Follow-up verification: 23 focused synthesis tests pass, the deterministic
   suite passes with 144 tests and 7 intentionally skipped Docker-only tests,
   and mypy is clean across 91 source files. No provider call was made.
+- Docker Compose passes through `LLM_PROVIDER`, `OPENROUTER_LLM_MODEL`, and
+  the synthesis controls instead of forcing the fake client. The safe Compose
+  default remains `fake`; an operator who sets `LLM_PROVIDER=openrouter` gets
+  real OpenRouter-generated answers after recreating the API container.
