@@ -1,10 +1,34 @@
+import re
+
 from .client import LLMResponse, Message
+
+_CHUNK_ID_PATTERN = re.compile(r'chunk_id="([^"]+)"')
 
 
 class FakeLLMClient:
     """Deterministic LLMClient for tests: returns a canned response derived from the last user
-    message, with no network call and no real synthesis."""
+    message, with no network call and no real synthesis.
 
-    async def generate(self, *, messages: list[Message]) -> LLMResponse:
+    By default it cites the first evidence chunk_id it finds in the message (matching the
+    ``<evidence chunk_id="...">`` markup synthesis code builds), so most tests exercise a
+    realistically-cited response for free. ``citation_chunk_id`` lets a test force a specific
+    (including invalid/unknown) marker to exercise the citation-validation failure path.
+    """
+
+    def __init__(self, *, citation_chunk_id: str | None = None) -> None:
+        self._citation_chunk_id_override = citation_chunk_id
+
+    async def generate(self, *, messages: list[Message], max_tokens: int) -> LLMResponse:
         last_user_message = next((m.content for m in reversed(messages) if m.role == "user"), "")
-        return LLMResponse(content=f"[fake answer for: {last_user_message}]")
+        chunk_id = self._citation_chunk_id_override or _first_evidence_chunk_id(last_user_message)
+        # No brackets outside the citation marker itself: synthesis code treats every
+        # bracket-wrapped token in a real response as an attempted citation.
+        content = f"Fake answer for: {last_user_message}"
+        if chunk_id is not None:
+            content = f"{content} [{chunk_id}]"
+        return LLMResponse(content=content)
+
+
+def _first_evidence_chunk_id(text: str) -> str | None:
+    match = _CHUNK_ID_PATTERN.search(text)
+    return match.group(1) if match else None

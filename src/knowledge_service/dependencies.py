@@ -2,9 +2,11 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import Request
 
+from .config.settings import Settings
 from .db import check_connection
 from .embeddings.client import EmbeddingClient
 from .ingestion.jobs import IngestionJobManager
+from .llm.client import LLMClient
 from .vector_store.store import LexicalSearchStore, VectorStore
 
 
@@ -40,3 +42,16 @@ def get_ingestion_job_manager(request: Request) -> IngestionJobManager:
     """Dependency seam for the HTTP ingestion coordinator."""
     job_manager: IngestionJobManager = request.app.state.ingestion_job_manager
     return job_manager
+
+
+def get_llm_client(request: Request) -> LLMClient:
+    """Dependency seam: overridable per environment (real vs. fake provider set on app.state)."""
+    llm_client: LLMClient = request.app.state.llm_client
+    return llm_client
+
+
+def get_app_settings(request: Request) -> Settings:
+    """Dependency seam for server-owned config (e.g. SYNTHESIS_ENABLED, output token ceiling)
+    that requests cannot override."""
+    settings: Settings = request.app.state.settings
+    return settings

@@ -3,12 +3,22 @@ from fastapi import APIRouter, Depends, HTTPException
 from openai import RateLimitError
 from pydantic import BaseModel
 
-from ..dependencies import get_embedding_client, get_lexical_search_store, get_vector_store
+from ..config.settings import Settings
+from ..dependencies import (
+    get_app_settings,
+    get_embedding_client,
+    get_lexical_search_store,
+    get_llm_client,
+    get_vector_store,
+)
 from ..embeddings.client import EmbeddingClient
 from ..embeddings.audit import EmbeddingLimitExceededError
+from ..llm.client import LLMClient
 from ..retrieval.confidence import assess_retrieval
+from ..retrieval.context import EvidenceContextBuilder
 from ..retrieval.factory import build_retriever
 from ..retrieval.mode import DEFAULT_SEARCH_MODE, SearchMode
+from ..retrieval.synthesis import NO_EVIDENCE_ANSWER, synthesize_answer
 from ..vector_store.store import LexicalSearchStore, VectorStore
 
 router = APIRouter()
@@ -27,6 +37,7 @@ class QueryRequest(BaseModel):
     search_mode: SearchMode = DEFAULT_SEARCH_MODE
     max_results: int = 8
     include_answer: bool = True
+    include_results: bool = True
 
 
 class ResultItem(BaseModel):
@@ -59,6 +70,8 @@ async def query_knowledge(
     embedding_client: EmbeddingClient = Depends(get_embedding_client),
     vector_store: VectorStore = Depends(get_vector_store),
     lexical_search_store: LexicalSearchStore = Depends(get_lexical_search_store),
+    llm_client: LLMClient = Depends(get_llm_client),
+    settings: Settings = Depends(get_app_settings),
 ) -> QueryResponse:
     response_filters = request.filters or Filters()
     filters = response_filters.model_dump(exclude_none=True)
@@ -102,6 +115,23 @@ async def query_knowledge(
         for match in matches
     ]
 
+    answer: str | None = None
+    if request.include_answer and settings.synthesis_enabled:
+        if not matches:
+            answer = NO_EVIDENCE_ANSWER
+        else:
+            evidence_context = await EvidenceContextBuilder(vector_store).prepare(matches)
+            synthesis_result = await synthesize_answer(
+                question=request.question,
+                matches=matches,
+                evidence_context=evidence_context,
+                llm_client=llm_client,
+                max_output_tokens=settings.synthesis_max_output_tokens,
+            )
+            answer = synthesis_result.answer
+            if synthesis_result.warning:
+                warnings.append(synthesis_result.warning)
+
     logger.info(
         "knowledge_query_completed",
         result_count=len(results),
@@ -109,14 +139,15 @@ async def query_knowledge(
         confidence=assessment.confidence,
         metadata_filters_applied=bool(filters),
         warnings_count=len(warnings),
+        answer_synthesized=answer is not None and answer != NO_EVIDENCE_ANSWER,
     )
 
     return QueryResponse(
         question=request.question,
         filters=response_filters,
         search_mode=request.search_mode,
-        results=results,
-        answer=None,
+        results=results if request.include_results else [],
+        answer=answer,
         confidence=assessment.confidence,
         warnings=warnings,
     )

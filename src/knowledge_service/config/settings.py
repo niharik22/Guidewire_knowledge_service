@@ -36,8 +36,20 @@ class Settings(BaseSettings):
     embedding_ingestion_max_estimated_cost_usd: Decimal | None = None
 
     llm_provider: str = "fake"
+    openai_llm_model: str = "gpt-4o-mini"
+    openrouter_llm_model: str = "meta-llama/llama-3.1-8b-instruct:free"
+    anthropic_api_key: str | None = None
+    anthropic_llm_model: str = "claude-3-5-haiku-20241022"
+    azure_openai_api_key: str | None = None
+    azure_openai_endpoint: str | None = None
+    azure_openai_deployment: str | None = None
+    azure_openai_api_version: str = "2024-10-21"
 
     synthesis_enabled: bool = True
+    # Safety ceiling on synthesis output length, not a target length: `answer` is consumed
+    # downstream by another LLM in the larger application, which can need full implementation
+    # detail rather than a short summary.
+    synthesis_max_output_tokens: int = 4096
 
     documents_root: str = "GuidewireCloudDocs"
     canonical_documents_root: str = "canonical-documents"

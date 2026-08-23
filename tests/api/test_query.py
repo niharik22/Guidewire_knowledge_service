@@ -73,7 +73,10 @@ async def test_query_returns_a_cited_result_from_the_ingested_pdf(tmp_path: Path
     assert result["extraction_method"] == "text"
     assert result["text"]
 
-    assert body["answer"] is None
+    # include_answer defaults to true and the app's default LLM_PROVIDER is the fake adapter,
+    # so a validly-cited answer is synthesized by default (ticket 12).
+    assert body["answer"] is not None
+    assert "[" in body["answer"]
     assert body["confidence"] in {"HIGH", "MEDIUM", "LOW"}
     assert body["warnings"] == []
 

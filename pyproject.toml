@@ -14,6 +14,7 @@ dependencies = [
   "pymupdf>=1.28.2",
   "pgvector>=0.5.0",
   "openai>=3.3.1",
+  "anthropic>=0.40",
 ]
 
 [dependency-groups]
@@ -33,6 +34,7 @@ packages = ["src/knowledge_service"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "src/knowledge_service/config/document_types.json" = "knowledge_service/config/document_types.json"
+"src/knowledge_service/llm/prompts/documentation_synthesizer.md" = "knowledge_service/llm/prompts/documentation_synthesizer.md"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

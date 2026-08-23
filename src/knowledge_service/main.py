@@ -15,6 +15,7 @@ from .embeddings.space import active_embedding_space
 from .embeddings.usage_store import PgEmbeddingUsageStore
 from .ingestion.jobs import IngestionJobManager
 from .ingestion.pipeline import IngestionSummary, ingest_product_root
+from .llm.factory import build_llm_client
 from .logging import CorrelationIdMiddleware, configure_logging
 from .vector_store.pgvector import PgvectorStore
 
@@ -33,6 +34,8 @@ def create_app() -> FastAPI:
     configure_logging(settings.log_level)
 
     app = FastAPI(title="Knowledge Service", lifespan=_lifespan)
+    app.state.settings = settings
+    app.state.llm_client = build_llm_client(settings)
     app.state.engine = create_engine(settings.database_url)
     app.state.embedding_usage_store = PgEmbeddingUsageStore(app.state.engine)
     app.state.embedding_client = build_embedding_usage_auditor(
