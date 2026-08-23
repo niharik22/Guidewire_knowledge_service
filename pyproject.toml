@@ -35,6 +35,10 @@ packages = ["src/knowledge_service"]
 [tool.hatch.build.targets.wheel.force-include]
 "src/knowledge_service/config/document_types.json" = "knowledge_service/config/document_types.json"
 "src/knowledge_service/llm/prompts/documentation_synthesizer.md" = "knowledge_service/llm/prompts/documentation_synthesizer.md"
+"src/knowledge_service/demo_static/index.html" = "knowledge_service/demo_static/index.html"
+"src/knowledge_service/demo_static/demo.css" = "knowledge_service/demo_static/demo.css"
+"src/knowledge_service/demo_static/demo.js" = "knowledge_service/demo_static/demo.js"
+"src/knowledge_service/demo_static/demo_contract.js" = "knowledge_service/demo_static/demo_contract.js"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

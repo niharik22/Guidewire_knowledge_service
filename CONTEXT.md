@@ -53,6 +53,13 @@ suppresses all synthesis calls regardless of any individual request's
 per-request opt-in/out — the kill switch is a hard "no" above it.
 _Avoid_: synthesis flag, LLM toggle
 
+**Demo Console**:
+A local, human-facing web client for demonstrating the Knowledge Service's
+existing query API. It is a read-only API consumer: it does not own
+retrieval, synthesis, credentials, ingestion, or audit data. Its purpose is
+to make the same request/response contract usable by a person during a demo.
+_Avoid_: dashboard, admin console, alternate knowledge service
+
 **Embedding-usage audit** (vs. **generation-usage audit**):
 Two distinct audit trails, not one shared schema. Embedding-usage audit
 covers `EmbeddingClient` calls (batched, `input_count`-shaped). Generation-

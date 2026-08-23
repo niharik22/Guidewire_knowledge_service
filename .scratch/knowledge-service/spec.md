@@ -89,13 +89,22 @@ Two seams, both used:
 - LLM/cross-encoder reranking and vector-index performance tuning (hybrid lexical + semantic retrieval is in scope; these remain additive follow-up work).
 - Actually ingesting ClaimCenter documentation (the contracts and code must support it; no ClaimCenter documents are ingested as part of this spec).
 - The RCA Orchestrator or any other consuming service's integration code.
-- Any human-facing UI or dashboard.
+- Any human-facing UI or dashboard as part of this baseline MVP. The additive
+  Demo Console follow-up is Ticket 17. Its detailed, linked design reference
+  is `.scratch/knowledge-service/demo-console-spec.md`.
 - Authentication/authorization on the API — not addressed by this spec; flagged as a gap to resolve before any non-local deployment.
 - Filesystem watching or automatic re-ingestion on document changes — ingestion is always explicitly triggered.
 - A `GET /v1/knowledge/documents/{job_id}` ingestion-status endpoint — useful, but not committed as part of this spec.
 - Choosing and locking in a concrete embedding/LLM provider — the abstraction is in scope; a specific provider decision is not.
 
 ## Further Notes
+
+- **Version 1 follow-up — Demo Console (Ticket 17):** a local, same-origin,
+  query-only demonstration page is planned as an additive follow-up after the
+  API MVP. It remains part of this Knowledge Service roadmap; see
+  `.scratch/knowledge-service/demo-console-spec.md` for the settled UI design
+  and `.scratch/knowledge-service/issues/17-demo-console.md` for the
+  implementation checklist.
 
 - Corpus reality check (done during design): the current PolicyCenter corpus is 46 PDFs totaling 10,242 pages; only 54 pages (0.5%) came back near-empty on text extraction, confirming OCR fallback is a small per-page edge case, not a bulk requirement.
 - At least one inspected PDF has real PDF outline/bookmark entries (e.g. "Fundamentals of Gosu rules") usable directly as `section` metadata — reduces reliance on heading-detection heuristics for at least part of the corpus.
