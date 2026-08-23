@@ -1,4 +1,5 @@
 import { buildQueryRequest, failurePresentation, responsePresentation } from "./demo_contract.js";
+import { renderMarkdown } from "./demo_markdown.js";
 
 const form = document.querySelector("#query-form");
 const questionInput = document.querySelector("#question");
@@ -26,6 +27,10 @@ function setStatus(message, kind = "info") {
 
 function formatJson(value) {
   return JSON.stringify(value, null, 2);
+}
+
+function setAnswer(value) {
+  renderMarkdown(answer, value);
 }
 
 function setWarnings(messages) {
@@ -87,7 +92,7 @@ function showResponse(body, includedAnswer) {
   }
 
   answerHeading.textContent = presentation.heading;
-  answer.textContent = presentation.answer;
+  setAnswer(presentation.answer);
   setStatus(presentation.status, presentation.kind);
 }
 
@@ -108,7 +113,7 @@ function showRequestFailure(response, body) {
   const detail = typeof body.detail === "string" ? body.detail : "The query could not be completed.";
   const presentation = failurePresentation(response.status, detail);
   answerHeading.textContent = presentation.heading;
-  answer.textContent = presentation.answer;
+  setAnswer(presentation.answer);
   setStatus(presentation.status, presentation.kind);
 }
 
@@ -154,7 +159,7 @@ form.addEventListener("submit", async (event) => {
     setWarnings([]);
     setEvidence([]);
     answerHeading.textContent = "Network error";
-    answer.textContent = "The browser could not reach the local Knowledge Service. Confirm Docker Compose is running, then retry.";
+    setAnswer("The browser could not reach the local Knowledge Service. Confirm Docker Compose is running, then retry.");
     responseJson.textContent = "No API response was received.";
     setStatus("The browser could not reach the service.", "error");
   } finally {

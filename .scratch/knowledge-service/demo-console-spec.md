@@ -48,9 +48,8 @@ indexed data does not use `QUSAR` as its version metadata value.
    switchable off per request, so that I can demonstrate both answer synthesis
    and retrieval-only output.
 7. As a human viewer, I want the synthesized answer displayed in a prominent
-   right-side card as plain text with its line breaks preserved, so that I can
-   read exactly what the API returned without a client-side Markdown or HTML
-   interpretation layer.
+   right-side card with common Markdown formatting, so that lists, emphasis,
+   and code are readable without allowing model-supplied HTML to run.
 8. As a human viewer, I want an expandable Retrieved evidence section with
    ranked result metadata and chunk text, so that I can inspect the documents
    behind an answer when useful without overwhelming the main result.
@@ -84,8 +83,10 @@ indexed data does not use `QUSAR` as its version metadata value.
   Hybrid is selectable. Generate answer is initially on; when switched off,
   the console submits `include_answer: false`, continues retrieval, and says
   that answer synthesis was disabled for that request.
-- **Answer and evidence:** render the answer as text using preserved
-  whitespace, not an HTML/Markdown renderer. Keep retrieved anchor results
+- **Answer and evidence:** render a deliberately small Markdown subset:
+  headings, paragraphs, ordered/unordered lists, bold, italics, inline code,
+  and fenced code blocks. Build it with DOM text nodes, never `innerHTML`, so
+  raw model-supplied HTML remains visible text. Keep retrieved anchor results
   collapsed initially. Label them **Retrieved evidence**, not “all cited
   sources”: a valid synthesis can cite bounded neighbouring context that is
   intentionally not in the public ranked `results` array. Explain this in a
@@ -112,9 +113,10 @@ indexed data does not use `QUSAR` as its version metadata value.
 - Changing Semantic/Hybrid or Generate answer changes only the corresponding
   existing API fields; the console does not implement a new backend query
   path.
-- The answer card preserves the API answer verbatim as text. A null answer
-  paired with a synthesis warning remains visibly a partial/retrieval result,
-  not a successful empty answer.
+- The answer card renders the documented safe Markdown subset while preserving
+  all other model text literally; raw HTML never becomes browser markup. A
+  null answer paired with a synthesis warning remains visibly a
+  partial/retrieval result, not a successful empty answer.
 - Returned confidence and warnings are visible. Returned ranked results are
   inspectable in a collapsed evidence panel, including document metadata,
   score, and chunk text.
@@ -138,7 +140,7 @@ indexed data does not use `QUSAR` as its version metadata value.
 - Dynamic metadata facets, corpus discovery, or support for the planned
   version-first/global corpus model. Those are follow-up work and must replace
   the v1 PolicyCenter/QUSAR presentation deliberately rather than silently.
-- Markdown/HTML answer rendering, saved history, analytics, share links,
+- Full-Markdown compatibility, saved history, analytics, share links,
   prewritten/sample questions, or a full frontend framework.
 
 ## Further notes

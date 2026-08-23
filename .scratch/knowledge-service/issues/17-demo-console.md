@@ -21,9 +21,11 @@ frontend deployment.
   `include_results: true`, `filters.product: "PolicyCenter"`, the chosen
   search mode, and the chosen `include_answer` value. Never submit QUSAR as
   `filters.version`.
-- [x] Present answer, confidence, and warnings separately. Preserve answer
-  text/line breaks without interpreting Markdown or HTML. Make it explicit
-  when synthesis was disabled or failed while retrieval succeeded.
+- [x] Present answer, confidence, and warnings separately. Render a safe,
+  limited Markdown subset (headings, paragraphs, ordered/unordered lists,
+  bold, italics, inline code, and fenced code blocks) using DOM text nodes;
+  never interpret model-supplied HTML. Make it explicit when synthesis was
+  disabled or failed while retrieval succeeded.
 - [x] Provide a collapsed Retrieved evidence section for returned ranked
   anchors, including metadata, score, and full chunk text. State that answer
   citations can validly refer to bounded neighbouring context not included in
@@ -40,8 +42,8 @@ frontend deployment.
   behaviour.
 
 **Out of scope:** Authentication, separate UI service/container, CORS,
-dynamic facets, global-corpus support, Markdown answer rendering, persistence
-of queries, prewritten sample prompts, and configuration/ingestion/audit UIs.
+dynamic facets, full-Markdown compatibility, persistence of queries,
+prewritten sample prompts, and configuration/ingestion/audit UIs.
 
 ## Comments
 
@@ -61,3 +63,7 @@ of queries, prewritten sample prompts, and configuration/ingestion/audit UIs.
   browser-client contract tests, and a live browser validation cover the
   initial console, including blank-question validation; the existing query
   API tests continue to own retrieval and synthesis semantics.
+- The initial plain-text answer decision was revised after demo feedback:
+  answers now render a small, safe Markdown subset. Model-supplied HTML is
+  inserted only as text, so answer formatting cannot execute browser markup
+  or scripts.

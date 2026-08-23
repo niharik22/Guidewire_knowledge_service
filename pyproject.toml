@@ -39,6 +39,7 @@ packages = ["src/knowledge_service"]
 "src/knowledge_service/demo_static/demo.css" = "knowledge_service/demo_static/demo.css"
 "src/knowledge_service/demo_static/demo.js" = "knowledge_service/demo_static/demo.js"
 "src/knowledge_service/demo_static/demo_contract.js" = "knowledge_service/demo_static/demo_contract.js"
+"src/knowledge_service/demo_static/demo_markdown.js" = "knowledge_service/demo_static/demo_markdown.js"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

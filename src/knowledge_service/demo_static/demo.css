@@ -62,7 +62,15 @@ select:disabled { color: #50616d; background: #eff3f5; cursor: default; }
 
 .answer-heading { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .confidence { border-radius: 999px; padding: 5px 8px; color: #234850; background: #dceeee; font-size: 0.73rem; font-weight: 750; letter-spacing: 0.04em; }
-.answer-text { margin-bottom: 0; color: #263b49; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.58; }
+.answer-text { margin-bottom: 0; color: #263b49; overflow-wrap: anywhere; line-height: 1.58; }
+.answer-text > :last-child { margin-bottom: 0; }
+.answer-text p, .answer-text li { line-height: 1.58; }
+.answer-text ul, .answer-text ol { margin: 1em 0; padding-left: 1.45em; }
+.answer-text li + li { margin-top: 0.4em; }
+.answer-text strong { color: #17394d; }
+.answer-text code { border-radius: 4px; padding: 0.08em 0.28em; background: #dcebed; color: #1f5058; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; }
+.answer-text pre { margin: 1em 0; white-space: pre-wrap; }
+.answer-text pre code { display: block; padding: 12px; }
 
 .warnings { margin-top: 24px; border: 1px solid #ead9b3; border-radius: 10px; padding: 14px; background: #fff9ec; }
 .warnings h3 { color: #76500f; }

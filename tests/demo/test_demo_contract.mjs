@@ -6,9 +6,10 @@ import {
   failurePresentation,
   responsePresentation,
 } from "../../src/knowledge_service/demo_static/demo_contract.js";
+import { renderMarkdown } from "../../src/knowledge_service/demo_static/demo_markdown.js";
 
 class FakeElement {
-  constructor({ checked = false, value = "" } = {}) {
+  constructor({ checked = false, tagName = "div", value = "" } = {}) {
     this.checked = checked;
     this.children = [];
     this.className = "";
@@ -17,7 +18,8 @@ class FakeElement {
     this.hidden = false;
     this.listeners = new Map();
     this.open = false;
-    this.textContent = "";
+    this.textContent = tagName === "#text" ? value : "";
+    this.tagName = tagName;
     this.value = value;
   }
 
@@ -27,6 +29,7 @@ class FakeElement {
 
   append(...children) {
     this.children.push(...children);
+    this.textContent += children.map((child) => child.textContent).join("");
   }
 
   focus() {
@@ -35,6 +38,7 @@ class FakeElement {
 
   replaceChildren(...children) {
     this.children = children;
+    this.textContent = children.map((child) => child.textContent).join("");
   }
 
   async submit() {
@@ -71,7 +75,8 @@ function installDemoDom() {
     "#response-json": new FakeElement(),
   };
   Object.defineProperty(globalThis, "document", { configurable: true, value: {
-    createElement: () => new FakeElement(),
+    createElement: (tagName) => new FakeElement({ tagName }),
+    createTextNode: (text) => new FakeElement({ tagName: "#text", value: text }),
     querySelector: (selector) => elements[selector] ?? null,
     querySelectorAll: () => [],
   } });
@@ -82,6 +87,18 @@ function installDemoDom() {
   Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout: () => {} } });
   return elements;
 }
+
+test("the answer renderer formats common Markdown but never interprets raw HTML", () => {
+  const elements = installDemoDom();
+  const answer = elements["#answer"];
+
+  renderMarkdown(answer, "**Bold** and `code`\n\n1. first\n2. second\n\n<script>unsafe()</script>");
+
+  assert.equal(answer.children[0].tagName, "p");
+  assert.equal(answer.children[0].children.some((child) => child.tagName === "strong"), true);
+  assert.equal(answer.children[1].tagName, "ol");
+  assert.equal(answer.children[2].textContent, "<script>unsafe()</script>");
+});
 
 async function loadDemo(elements) {
   await import(`../../src/knowledge_service/demo_static/demo.js?test=${Math.random()}`);
