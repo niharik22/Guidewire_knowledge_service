@@ -8,12 +8,14 @@ from knowledge_service.dependencies import (
     get_lexical_search_store,
     get_vector_store,
 )
+from knowledge_service.embeddings.fake import FakeEmbeddingClient
 from knowledge_service.ingestion.pipeline import ingest_pdf
 from knowledge_service.main import create_app
 from knowledge_service.vector_store.pgvector import PgvectorStore
 from knowledge_service.vector_store.store import VectorRecord
 
 FIXTURE = str(Path(__file__).parent.parent / "fixtures" / "sample.pdf")
+QUERY_TEST_TABLE = "knowledge_query_api_test"
 
 
 class FixedEmbeddingClient:
@@ -28,11 +30,14 @@ async def _seeded_client(canonical_root: Path) -> AsyncClient:
     # (ensure_schema/ingest) and requests must share one loop: httpx's ASGI transport runs the
     # app in-process on the test's own loop, unlike TestClient's separate portal thread.
     app = create_app()
+    app.state.embedding_client = FakeEmbeddingClient()
+    app.state.vector_store = PgvectorStore(
+        app.state.engine, dimensions=16, table_name=QUERY_TEST_TABLE
+    )
     await app.state.vector_store.ensure_schema()
-    # This is a real, shared dev Postgres — clear it so ranking assertions aren't polluted by
-    # whatever else has been ingested into it outside this test run.
+    # Use a dedicated table so developer corpus data never affects these assertions.
     async with app.state.engine.begin() as conn:
-        await conn.execute(text("DELETE FROM knowledge_chunks"))
+        await conn.execute(text(f"DELETE FROM {QUERY_TEST_TABLE}"))
     await ingest_pdf(
         FIXTURE,
         product="PolicyCenter",

@@ -1,7 +1,7 @@
-import hashlib
 from dataclasses import dataclass
 from typing import Literal
 
+from .identity import chunk_id_for
 from .pdf_parser import ParsedDocument
 
 TARGET_CHUNK_SIZE = 1000
@@ -44,7 +44,7 @@ def chunk_document(
         for index, piece in enumerate(_split_text(page.text, max_chunk_bytes=max_chunk_bytes)):
             chunks.append(
                 ChunkInput(
-                    chunk_id=_chunk_id(document_id, page.page, index),
+                    chunk_id=chunk_id_for(document_id, page.page, index),
                     document_id=document_id,
                     title=parsed.title,
                     product=product,
@@ -104,7 +104,3 @@ def _end_within_utf8_byte_limit(text: str, start: int, max_chunk_bytes: int) -> 
     if end == start:
         raise ValueError("max_chunk_bytes is too small for the input text")
     return end
-
-
-def _chunk_id(document_id: str, page: int, index: int) -> str:
-    return hashlib.sha256(f"{document_id}:{page}:{index}".encode()).hexdigest()

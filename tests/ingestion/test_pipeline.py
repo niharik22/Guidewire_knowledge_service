@@ -128,7 +128,7 @@ async def test_ingest_pdf_writes_chunks_with_full_metadata_to_the_vector_store(t
     assert record.version == "unknown"
     assert record.section == "Chapter 1: Policy Configuration Basics"
     assert record.extraction_method == "text"
-    assert record.source_path == str(Path(FIXTURE).resolve())
+    assert record.source_path == "PolicyCenter/Config/sample.pdf"
     assert len(record.checksum) == 64
     assert record.embedding
 
@@ -243,7 +243,11 @@ async def test_ingest_product_root_uses_canonical_artifacts_before_embedding(tmp
     assert (canonical_root / "PolicyCenter" / "Integ" / "guides" / "webhooks.md").is_file()
     assert {record.product for record in store._records.values()} == {"PolicyCenter"}
     assert {record.document_type for record in store._records.values()} == {"configuration", "integration"}
-    assert all(str(product_root) in record.source_path for record in store._records.values())
+    assert {record.source_path for record in store._records.values()} == {
+        "PolicyCenter/Config/guide.pdf",
+        "PolicyCenter/Config/Schema Editor/extensions.md",
+        "PolicyCenter/Integ/guides/webhooks.md",
+    }
     [question_embedding] = await embeddings.embed(["How are integration events delivered?"])
     matches = await store.query(question_embedding, max_results=8)
     assert {match.record.document_type for match in matches} == {"configuration", "integration"}
@@ -385,6 +389,49 @@ async def test_unchanged_reingestion_skips_embedding_and_vector_writes(tmp_path:
     assert store.delete_stale_calls == 0
 
 
+async def test_same_logical_document_under_another_root_reuses_existing_vectors(
+    tmp_path: Path,
+) -> None:
+    first_root = tmp_path / "personal-laptop" / "GuidewireCloudDocs" / "PolicyCenter"
+    second_root = tmp_path / "work-laptop" / "documents" / "PolicyCenter"
+    for product_root in (first_root, second_root):
+        source = product_root / "Config" / "guide.md"
+        source.parent.mkdir(parents=True)
+        source.write_text("# Guide\n\nPortable configuration guidance.\n")
+
+    embeddings = RecordingEmbeddingClient()
+    store = RecordingVectorStore()
+    mapping = {"Config": "Config"}
+
+    await ingest_product_root(
+        first_root,
+        canonical_root=tmp_path / "first-canonical-documents",
+        document_type_mapping=mapping,
+        embedding_client=embeddings,
+        vector_store=store,
+    )
+    records_before = dict(store._records)
+    store.upsert_calls = 0
+    store.delete_stale_calls = 0
+
+    summary = await ingest_product_root(
+        second_root,
+        canonical_root=tmp_path / "second-canonical-documents",
+        document_type_mapping=mapping,
+        embedding_client=embeddings,
+        vector_store=store,
+    )
+
+    assert summary.chunks_written == 0
+    assert embeddings.calls == [["Portable configuration guidance."]]
+    assert store._records == records_before
+    assert store.upsert_calls == 0
+    assert store.delete_stale_calls == 0
+    assert {record.source_path for record in store._records.values()} == {
+        "PolicyCenter/Config/guide.md"
+    }
+
+
 async def test_reingestion_backfills_chunk_source_order_without_reembedding(tmp_path: Path) -> None:
     product_root = tmp_path / "raw" / "PolicyCenter"
     source = product_root / "Config" / "guide.md"
@@ -443,7 +490,7 @@ async def test_updated_document_embeds_only_changed_chunks_and_removes_stale_one
     stable_chunk_ids = [
         chunk_id
         for chunk_id, record in store._records.items()
-        if record.source_path == str(updated.resolve()) and record.text == "a" * 1000
+        if record.source_path == "PolicyCenter/Config/updated.md" and record.text == "a" * 1000
     ]
     assert len(stable_chunk_ids) == 2
     stable_chunk_id = stable_chunk_ids[1]
@@ -451,7 +498,7 @@ async def test_updated_document_embeds_only_changed_chunks_and_removes_stale_one
     stale_chunk_id = next(
         chunk_id
         for chunk_id, record in store._records.items()
-        if record.source_path == str(updated.resolve()) and record.text == "a" * 300
+        if record.source_path == "PolicyCenter/Config/updated.md" and record.text == "a" * 300
     )
     updated.write_text("# Updated\n\n" + "b" * 100 + "a" * 1750)
 

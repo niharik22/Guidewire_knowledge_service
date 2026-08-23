@@ -22,7 +22,7 @@ class DocumentsResponse(BaseModel):
     product: str
     status: Literal["accepted"]
     job_id: str
-    documents_queued: int
+    documents_queued: int | None
 
 
 @router.post("/v1/knowledge/documents", status_code=status.HTTP_202_ACCEPTED)

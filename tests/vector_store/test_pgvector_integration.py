@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import text
 
 from knowledge_service.db import create_engine
+from knowledge_service.ingestion.identity import chunk_id_for, document_id_for
 from knowledge_service.retrieval.hybrid import HybridRetriever
 from knowledge_service.vector_store.pgvector import PgvectorStore
 from knowledge_service.vector_store.store import VectorRecord
@@ -146,6 +147,12 @@ async def test_ensure_schema_upgrades_an_existing_vector_table_for_lexical_searc
             await connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await connection.execute(
                 text(
+                    "CREATE TABLE IF NOT EXISTS knowledge_service_schema_migrations "
+                    "(migration_key varchar PRIMARY KEY)"
+                )
+            )
+            await connection.execute(
+                text(
                     "CREATE TABLE ticket7_existing_vector_table ("
                     "chunk_id varchar PRIMARY KEY, document_id varchar NOT NULL, title varchar NOT NULL, "
                     "product varchar NOT NULL, document_type varchar NOT NULL, version varchar NOT NULL, "
@@ -195,6 +202,74 @@ async def test_ensure_schema_upgrades_an_existing_vector_table_for_lexical_searc
     finally:
         async with engine.begin() as connection:
             await connection.execute(text("DROP TABLE IF EXISTS ticket7_existing_vector_table"))
+        await engine.dispose()
+
+
+async def test_ensure_schema_migrates_legacy_absolute_document_identities_without_reembedding() -> None:
+    engine = create_engine("postgresql+asyncpg://knowledge:knowledge@localhost:5432/knowledge")
+    table_name = "ticket11_portable_identity_migration"
+    migration_key = f"{table_name}:portable-document-identities-v1"
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            await connection.execute(
+                text(
+                    "DELETE FROM knowledge_service_schema_migrations "
+                    "WHERE migration_key = :migration_key"
+                ),
+                {"migration_key": migration_key},
+            )
+            await connection.execute(text("DROP TABLE IF EXISTS ticket11_portable_identity_migration"))
+            await connection.execute(
+                text(
+                    "CREATE TABLE ticket11_portable_identity_migration ("
+                    "chunk_id varchar PRIMARY KEY, document_id varchar NOT NULL, title varchar NOT NULL, "
+                    "product varchar NOT NULL, document_type varchar NOT NULL, version varchar NOT NULL, "
+                    "section varchar NOT NULL, page integer NOT NULL, source_path varchar NOT NULL, "
+                    "checksum varchar NOT NULL, extraction_method varchar NOT NULL, text text NOT NULL, "
+                    "chunk_index integer, embedding vector(1) NOT NULL)"
+                )
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO ticket11_portable_identity_migration "
+                    "(chunk_id, document_id, title, product, document_type, version, section, page, "
+                    "source_path, checksum, extraction_method, text, chunk_index, embedding) VALUES "
+                    "('legacy-zero', 'legacy-document', 'Guide', 'PolicyCenter', 'Config', 'unknown', "
+                    "'Intro', 1, '/archive/GuidewireCloudDocs/PolicyCenter/Config/guide.md', "
+                    "'checksum', 'text', 'first', 0, '[1]'), "
+                    "('legacy-one', 'legacy-document', 'Guide', 'PolicyCenter', 'Config', 'unknown', "
+                    "'Intro', 1, '/archive/GuidewireCloudDocs/PolicyCenter/Config/guide.md', "
+                    "'checksum', 'text', 'second', 1, '[1]')"
+                )
+            )
+
+        store = PgvectorStore(engine, dimensions=1, table_name=table_name)
+        await store.ensure_schema()
+
+        logical_path = "PolicyCenter/Config/guide.md"
+        document_id = document_id_for(logical_path)
+        records = await store.document_records(document_id)
+
+        assert [record.chunk_id for record in records] == [
+            chunk_id_for(document_id, 1, 0),
+            chunk_id_for(document_id, 1, 1),
+        ]
+        assert {record.source_path for record in records} == {logical_path}
+        assert await store.document_records("legacy-document") == []
+        assert [record.embedding for record in records] == [[1.0], [1.0]]
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("DROP TABLE IF EXISTS ticket11_portable_identity_migration")
+            )
+            await connection.execute(
+                text(
+                    "DELETE FROM knowledge_service_schema_migrations "
+                    "WHERE migration_key = :migration_key"
+                ),
+                {"migration_key": migration_key},
+            )
         await engine.dispose()
 
 

@@ -31,7 +31,7 @@ class IngestionJob:
     product: str
     status: Literal["accepted"]
     job_id: str
-    documents_queued: int
+    documents_queued: int | None
 
 
 class IngestionJobManager:
@@ -57,14 +57,11 @@ class IngestionJobManager:
 
     def accept(self, product: str) -> IngestionJob:
         product_root = self._product_root(product)
-        documents_queued = len(
-            discover_documents(product_root, document_type_mapping=self._document_type_mapping)
-        )
         job = IngestionJob(
             product=product,
             status="accepted",
             job_id=str(uuid4()),
-            documents_queued=documents_queued,
+            documents_queued=None,
         )
         task = asyncio.create_task(self._run(job, product_root), name=f"ingestion-{job.job_id}")
         self._tasks.add(task)
@@ -100,6 +97,19 @@ class IngestionJobManager:
         lock = self._product_locks.setdefault(job.product, asyncio.Lock())
         try:
             async with lock:
+                documents_queued = len(
+                    await asyncio.to_thread(
+                        discover_documents,
+                        product_root,
+                        document_type_mapping=self._document_type_mapping,
+                    )
+                )
+                logger.info(
+                    "ingestion_job_preflight_completed",
+                    job_id=job.job_id,
+                    product=job.product,
+                    documents_queued=documents_queued,
+                )
                 logger.info("ingestion_job_started", job_id=job.job_id, product=job.product)
                 await self._run_product_ingestion(product_root)
         except asyncio.CancelledError:

@@ -3,15 +3,35 @@ import re
 from typing import cast
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, Computed, Integer, MetaData, String, Table, Text, delete, func, select, text
+import structlog
+from sqlalchemy import (
+    Column,
+    Computed,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    bindparam,
+    delete,
+    func,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import TSVECTOR, insert as pg_insert
 from sqlalchemy.engine import RowMapping
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from ..ingestion.identity import chunk_id_for, document_id_for, logical_path_from_legacy_source_path
 from .store import VectorMatch, VectorRecord
 
 _UPSERT_BATCH_SIZE = 1000
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_MIGRATIONS_TABLE = "knowledge_service_schema_migrations"
+_PORTABLE_IDENTITY_MIGRATION = "portable-document-identities-v1"
+
+logger = structlog.get_logger(__name__)
 
 
 def _build_table(metadata: MetaData, dimensions: int, table_name: str) -> Table:
@@ -69,6 +89,13 @@ class PgvectorStore:
                     "USING gin (search_vector)"
                 )
             )
+            await conn.execute(
+                text(
+                    f"CREATE TABLE IF NOT EXISTS {_MIGRATIONS_TABLE} "
+                    "(migration_key varchar PRIMARY KEY)"
+                )
+            )
+            await self._migrate_legacy_document_identities(conn)
 
     async def upsert(self, records: list[VectorRecord]) -> None:
         if not records:
@@ -150,6 +177,77 @@ class PgvectorStore:
             VectorMatch(record=_vector_record_from_row(row), score=float(row["rank"])) for row in rows
         ]
 
+    async def _migrate_legacy_document_identities(self, conn: AsyncConnection) -> None:
+        """Make existing absolute-path identities portable without re-embedding their vectors."""
+        migration_key = f"{self._table.name}:{_PORTABLE_IDENTITY_MIGRATION}"
+        already_migrated = await conn.scalar(
+            text(
+                f"SELECT EXISTS (SELECT 1 FROM {_MIGRATIONS_TABLE} "
+                "WHERE migration_key = :migration_key)"
+            ),
+            {"migration_key": migration_key},
+        )
+        if already_migrated:
+            return
+
+        rows = (
+            await conn.execute(
+                select(
+                    self._table.c.chunk_id,
+                    self._table.c.product,
+                    self._table.c.source_path,
+                    self._table.c.page,
+                    self._table.c.chunk_index,
+                )
+            )
+        ).mappings()
+        updates: list[dict[str, str]] = []
+        skipped_without_chunk_index = 0
+        for row in rows:
+            logical_path = logical_path_from_legacy_source_path(
+                cast(str, row["product"]), cast(str, row["source_path"])
+            )
+            chunk_index = cast(int | None, row["chunk_index"])
+            if logical_path is None or logical_path == row["source_path"]:
+                continue
+            if chunk_index is None:
+                skipped_without_chunk_index += 1
+                continue
+            document_id = document_id_for(logical_path)
+            updates.append(
+                {
+                    "old_chunk_id": cast(str, row["chunk_id"]),
+                    "new_chunk_id": chunk_id_for(
+                        document_id, cast(int, row["page"]), chunk_index
+                    ),
+                    "new_document_id": document_id,
+                    "new_source_path": logical_path,
+                }
+            )
+
+        if updates:
+            statement = (
+                update(self._table)
+                .where(self._table.c.chunk_id == bindparam("old_chunk_id"))
+                .values(
+                    chunk_id=bindparam("new_chunk_id"),
+                    document_id=bindparam("new_document_id"),
+                    source_path=bindparam("new_source_path"),
+                )
+            )
+            for batch in _dictionary_batches(updates):
+                await conn.execute(statement, batch)
+        await conn.execute(
+            text(f"INSERT INTO {_MIGRATIONS_TABLE} (migration_key) VALUES (:migration_key)"),
+            {"migration_key": migration_key},
+        )
+        logger.info(
+            "portable_document_identity_migration_completed",
+            table_name=self._table.name,
+            chunks_migrated=len(updates),
+            chunks_skipped_without_source_order=skipped_without_chunk_index,
+        )
+
 
 def _vector_record_from_row(row: RowMapping) -> VectorRecord:
     fields = {name: row[name] for name in VectorRecord.model_fields}
@@ -161,6 +259,12 @@ def _record_batches(records: list[VectorRecord]) -> list[list[VectorRecord]]:
     return [
         records[start : start + _UPSERT_BATCH_SIZE]
         for start in range(0, len(records), _UPSERT_BATCH_SIZE)
+    ]
+
+
+def _dictionary_batches(rows: list[dict[str, str]]) -> list[list[dict[str, str]]]:
+    return [
+        rows[start : start + _UPSERT_BATCH_SIZE] for start in range(0, len(rows), _UPSERT_BATCH_SIZE)
     ]
 
 

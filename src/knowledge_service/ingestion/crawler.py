@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from .identity import logical_source_path
+
 _SUPPORTED_SUFFIXES = {".md", ".pdf"}
 
 
@@ -9,6 +11,7 @@ class SourceDocument:
     path: Path
     product: str
     document_type: str
+    logical_path: str
 
 
 def discover_documents(
@@ -30,6 +33,7 @@ def discover_documents(
                 path=path,
                 product=root.name,
                 document_type=document_type,
+                logical_path=logical_source_path(root.name, relative_path),
             )
         )
     return documents

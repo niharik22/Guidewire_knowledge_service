@@ -42,9 +42,16 @@ services:
       EMBEDDING_INGESTION_MAX_ESTIMATED_COST_USD: ${EMBEDDING_INGESTION_MAX_ESTIMATED_COST_USD:-}
       LLM_PROVIDER: fake
       SYNTHESIS_ENABLED: "true"
+      DOCUMENTS_ROOT: /documents
+      CANONICAL_DOCUMENTS_ROOT: /canonical-documents
       LOG_LEVEL: INFO
     ports:
       - "8000:8000"
+    volumes:
+      # Source documents remain outside the image and cannot be modified by the service.
+      - ${KNOWLEDGE_DOCUMENTS_DIR:-./GuidewireCloudDocs}:/documents:ro
+      # Generated Markdown is durable across container recreation and reusable for re-embedding.
+      - ${KNOWLEDGE_CANONICAL_DOCUMENTS_DIR:-./canonical-documents}:/canonical-documents
 
 volumes:
   postgres-data:

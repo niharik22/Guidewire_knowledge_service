@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from .canonical_documents import (
 )
 from .chunker import ChunkInput, chunk_document
 from .crawler import SourceDocument, discover_documents
+from .identity import document_id_for, logical_source_path
 from .markdown_parser import parse_markdown
 from .pdf_parser import OCR_TEXT_THRESHOLD, ParsedDocument
 from .version import extract_version
@@ -46,6 +46,9 @@ async def ingest_pdf(
     """Ingest one PDF through its persisted canonical Markdown artifact."""
     source_path = Path(path)
     product_root = source_path.parent
+    source_identity = logical_source_path(
+        product, Path(document_type) / source_path.name
+    )
     async with embedding_operation(embedding_client, EmbeddingOperation.INGESTION):
         return await _ingest_parsed_document(
             await asyncio.to_thread(
@@ -56,7 +59,8 @@ async def ingest_pdf(
                 reuse_existing_artifact=reuse_existing_artifact,
                 ocr_text_threshold=ocr_text_threshold,
             ),
-            source_path=source_path,
+            source_path=source_identity,
+            document_id=document_id_for(source_identity),
             product=product,
             document_type=document_type,
             embedding_client=embedding_client,
@@ -127,7 +131,8 @@ async def _vectorize_canonical_document(
 ) -> int:
     return await _ingest_parsed_document(
         await asyncio.to_thread(parse_markdown, document.artifact_path),
-        source_path=document.source.path,
+        source_path=document.source.logical_path,
+        document_id=document_id_for(document.source.logical_path),
         product=document.source.product,
         document_type=document.source.document_type,
         embedding_client=embedding_client,
@@ -195,15 +200,14 @@ def _load_canonical_document(
 async def _ingest_parsed_document(
     parsed: ParsedDocument,
     *,
-    source_path: Path,
+    source_path: str,
+    document_id: str,
     product: str,
     document_type: str,
     embedding_client: EmbeddingClient,
     vector_store: VectorStore,
 ) -> int:
-    resolved_path = str(source_path.resolve())
-    document_id = hashlib.sha256(resolved_path.encode()).hexdigest()
-    version = extract_version(parsed, source_path)
+    version = extract_version(parsed, Path(source_path))
 
     chunks = await asyncio.to_thread(
         chunk_document,
@@ -212,7 +216,7 @@ async def _ingest_parsed_document(
         product=product,
         document_type=document_type,
         version=version,
-        source_path=resolved_path,
+        source_path=source_path,
         max_chunk_bytes=embedding_client.max_input_bytes,
     )
     existing_records = {
