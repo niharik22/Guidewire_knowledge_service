@@ -8,6 +8,16 @@ from openai import RateLimitError
 from knowledge_service.embeddings.openrouter import OpenRouterEmbeddingClient
 
 
+def test_openrouter_input_limit_is_declared_only_for_known_models() -> None:
+    known = OpenRouterEmbeddingClient(
+        "test-key", "liquid/lfm-2.5-embedding-350m:free", dimensions=1024
+    )
+    unknown = OpenRouterEmbeddingClient("test-key", "other/embedding-model", dimensions=1024)
+
+    assert known.max_input_bytes == 400
+    assert unknown.max_input_bytes is None
+
+
 class LimitedEmbeddingsEndpoint:
     def __init__(self) -> None:
         self.batch_sizes: list[int] = []

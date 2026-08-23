@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     embedding_input_cost_per_million_tokens_usd: Decimal | None = None
     embedding_query_max_estimated_cost_usd: Decimal | None = None
     embedding_ingestion_max_estimated_cost_usd: Decimal | None = None
+    # Optional server-owned tightening override for one query's hard embedding input ceiling.
+    # The configured adapter's declared ceiling always wins when it is smaller.
+    query_max_input_bytes: int | None = Field(default=None, gt=0)
 
     llm_provider: str = "fake"
     openai_llm_model: str = "gpt-4o-mini"

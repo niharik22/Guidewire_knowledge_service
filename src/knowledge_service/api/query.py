@@ -13,7 +13,9 @@ from ..dependencies import (
 )
 from ..embeddings.client import EmbeddingClient
 from ..embeddings.audit import EmbeddingLimitExceededError
+from ..embeddings.query_validation import QuestionTooLargeError, validate_question_input_size
 from ..llm.client import LLMClient
+from ..logging import get_correlation_id
 from ..retrieval.confidence import assess_retrieval
 from ..retrieval.context import EvidenceContextBuilder
 from ..retrieval.factory import build_retriever
@@ -75,6 +77,26 @@ async def query_knowledge(
 ) -> QueryResponse:
     response_filters = request.filters or Filters()
     filters = response_filters.model_dump(exclude_none=True)
+    try:
+        validate_question_input_size(
+            request.question,
+            embedding_client,
+            configured_max_input_bytes=settings.query_max_input_bytes,
+        )
+    except QuestionTooLargeError as error:
+        logger.info(
+            "knowledge_query_rejected_question_too_large",
+            correlation_id=get_correlation_id(),
+            question_bytes=error.question_bytes,
+            max_input_bytes=error.max_input_bytes,
+        )
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Question exceeds the configured embedding input limit of "
+                f"{error.max_input_bytes} bytes."
+            ),
+        ) from error
     retriever = build_retriever(
         request.search_mode, embedding_client, vector_store, lexical_search_store
     )

@@ -11,14 +11,18 @@ _MAX_INPUTS_PER_REQUEST = 128
 _MAX_RATE_LIMIT_RETRIES = 6
 _INITIAL_RETRY_DELAY_SECONDS = 2.0
 # LFM's maximum is 512 tokens. UTF-8 bytes are a conservative tokenizer-independent
-# upper bound, keeping even dense schema/code text under that model limit.
-_MAX_INPUT_BYTES = 400
+# upper bound, keeping even dense schema/code text under that model limit. An unknown
+# OpenRouter model does not inherit this limit: operators may supply QUERY_MAX_INPUT_BYTES
+# until its documented input limit is added here.
+_MODEL_MAX_INPUT_BYTES = {
+    "liquid/lfm-2.5-embedding-350m:free": 400,
+}
 
 
 class OpenRouterEmbeddingClient:
     """EmbeddingClient adapter for OpenRouter's OpenAI-compatible embeddings API."""
 
-    max_input_bytes: int | None = _MAX_INPUT_BYTES
+    max_input_bytes: int | None
     max_inputs_per_request = _MAX_INPUTS_PER_REQUEST
     _provider = "openrouter"
 
@@ -30,6 +34,7 @@ class OpenRouterEmbeddingClient:
         )
         self._model = model
         self._dimensions = dimensions
+        self.max_input_bytes = _MODEL_MAX_INPUT_BYTES.get(model)
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         embeddings: list[list[float]] = []

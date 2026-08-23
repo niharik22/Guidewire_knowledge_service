@@ -11,11 +11,25 @@ def test_defaults_are_sensible() -> None:
 
     assert settings.embedding_provider == "fake"
     assert settings.llm_provider == "fake"
+    assert settings.query_max_input_bytes is None
     assert settings.synthesis_enabled is True
     assert settings.documents_root == "GuidewireCloudDocs"
     assert settings.canonical_documents_root == "canonical-documents"
     assert settings.ocr_text_threshold == 40
     assert settings.document_type_mapping["Config"] == "Config"
+
+
+def test_query_input_limit_must_be_positive_when_configured() -> None:
+    with pytest.raises(ValidationError):
+        Settings(query_max_input_bytes=0)
+
+
+def test_reads_query_input_limit_from_environment(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("QUERY_MAX_INPUT_BYTES", "350")
+
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.query_max_input_bytes == 350
 
 
 def test_reads_provider_selection_and_kill_switch_from_environment(monkeypatch) -> None:  # type: ignore[no-untyped-def]
