@@ -105,14 +105,14 @@ point is genuinely settled.
    server-side (structlog) on every call regardless of `include_results`, for
    operator traceability independent of what the caller chose to see.
 
-10. **Citation marker format (settled, follows from point 9):** Inline markers
-    only — `[chunk_id]` in the prose text, resolved by the caller against the
-    (by-default always-present) `results` array. No new structured `citations`
-    field: it would only exist to pre-resolve a mapping that `results` already
-    provides, and `results` isn't going away. This was originally framed as an
-    independent choice (option A vs B) but option B's entire rationale
-    (avoiding a `results` lookup) evaporated once point 9 kept `results`
-    default-on.
+10. **Citation marker format (settled, revised after neighbour-context
+    verification):** Inline markers only — `[chunk_id]` in the prose text —
+    with no new structured `citations` field. The synthesis context may contain
+    bounded neighbouring chunks that are intentionally absent from the public,
+    ranked `results` array. Markers therefore identify evidence validated
+    server-side, not a caller obligation to resolve every marker. Answer mode
+    is an answer-first contract; callers that need independently inspectable
+    retrieval evidence can retain the default `include_results: true` response.
 
 11. **Fake `LLMClient` behavior (settled):** Replace the current
     echo-the-question fake with one whose default `generate()` produces a

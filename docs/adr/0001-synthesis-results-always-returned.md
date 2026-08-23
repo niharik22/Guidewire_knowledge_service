@@ -12,6 +12,9 @@ always-present by default, and a new opt-in request field, `include_results:
 bool = True`, lets a caller that wants a lean payload ask for `results: []`
 themselves — honored even if synthesis then fails, never overridden as a
 fallback safety net. Because `results` remains default-on, a synthesized
-answer cites evidence with inline `[chunk_id]` markers resolved against
-`results`, rather than a separate structured `citations` field that would
-only duplicate information `results` already carries.
+answer cites evidence with inline `[chunk_id]` markers rather than a separate
+structured `citations` field. Synthesis may use bounded neighbouring chunks
+internally, so an inline marker can identify internal evidence that is not in
+the public ranked `results` list; callers are not required to resolve every
+marker, because the generated answer—not a complete evidence bundle—is the
+intended answer-mode contract.
