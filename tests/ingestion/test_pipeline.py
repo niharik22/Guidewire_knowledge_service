@@ -155,6 +155,36 @@ async def test_ingest_pdf_stores_chunks_retrievable_by_their_own_text(tmp_path: 
     assert top_match.record.chunk_id == page_three_chunk.chunk_id
 
 
+async def test_ingest_pdf_uses_the_full_path_below_an_explicit_product_root(
+    tmp_path: Path,
+) -> None:
+    product_root = tmp_path / "raw" / "PolicyCenter"
+    first_source = product_root / "Config" / "first" / "guide.pdf"
+    second_source = product_root / "Config" / "second" / "guide.pdf"
+    first_source.parent.mkdir(parents=True)
+    second_source.parent.mkdir(parents=True)
+    shutil.copy(FIXTURE, first_source)
+    shutil.copy(FIXTURE, second_source)
+    store = InMemoryVectorStore()
+
+    for source in (first_source, second_source):
+        await ingest_pdf(
+            str(source),
+            product="PolicyCenter",
+            document_type="Config",
+            product_root=product_root,
+            canonical_root=tmp_path / "canonical-documents",
+            embedding_client=FakeEmbeddingClient(),
+            vector_store=store,
+        )
+
+    assert {record.source_path for record in store._records.values()} == {
+        "PolicyCenter/Config/first/guide.pdf",
+        "PolicyCenter/Config/second/guide.pdf",
+    }
+    assert len({record.document_id for record in store._records.values()}) == 2
+
+
 async def test_ingest_product_root_stores_a_release_version_found_in_document_content(
     tmp_path: Path,
 ) -> None:

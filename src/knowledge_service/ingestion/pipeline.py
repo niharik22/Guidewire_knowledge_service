@@ -37,24 +37,36 @@ async def ingest_pdf(
     *,
     product: str,
     document_type: str,
+    product_root: Path | None = None,
     canonical_root: Path,
     reuse_existing_artifact: bool = False,
     ocr_text_threshold: int = OCR_TEXT_THRESHOLD,
     embedding_client: EmbeddingClient,
     vector_store: VectorStore,
 ) -> int:
-    """Ingest one PDF through its persisted canonical Markdown artifact."""
+    """Ingest one PDF through its persisted canonical Markdown artifact.
+
+    ``product_root`` preserves the complete product-relative source path for a
+    direct ingestion.  Callers that omit it retain the historical convenience
+    behavior of treating the file as ``<document_type>/<filename>``.
+    """
     source_path = Path(path)
-    product_root = source_path.parent
-    source_identity = logical_source_path(
-        product, Path(document_type) / source_path.name
-    )
+    if product_root is None:
+        source_root = source_path.parent
+        relative_source_path = Path(document_type) / source_path.name
+    else:
+        source_root = product_root
+        try:
+            relative_source_path = source_path.resolve().relative_to(product_root.resolve())
+        except ValueError as error:
+            raise ValueError("path must be located below product_root") from error
+    source_identity = logical_source_path(product, relative_source_path)
     async with embedding_operation(embedding_client, EmbeddingOperation.INGESTION):
         return await _ingest_parsed_document(
             await asyncio.to_thread(
                 _load_canonical_document,
                 source_path,
-                product_root=product_root,
+                product_root=source_root,
                 canonical_root=canonical_root,
                 reuse_existing_artifact=reuse_existing_artifact,
                 ocr_text_threshold=ocr_text_threshold,

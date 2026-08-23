@@ -273,6 +273,91 @@ async def test_ensure_schema_migrates_legacy_absolute_document_identities_withou
         await engine.dispose()
 
 
+async def test_ensure_schema_keeps_portable_migration_pending_without_source_order() -> None:
+    engine = create_engine("postgresql+asyncpg://knowledge:knowledge@localhost:5432/knowledge")
+    table_name = "ticket11_portable_identity_missing_source_order"
+    migration_key = f"{table_name}:portable-document-identities-v1"
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            await connection.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS knowledge_service_schema_migrations "
+                    "(migration_key varchar PRIMARY KEY)"
+                )
+            )
+            await connection.execute(
+                text(
+                    "DELETE FROM knowledge_service_schema_migrations "
+                    "WHERE migration_key = :migration_key"
+                ),
+                {"migration_key": migration_key},
+            )
+            await connection.execute(
+                text("DROP TABLE IF EXISTS ticket11_portable_identity_missing_source_order")
+            )
+            await connection.execute(
+                text(
+                    "CREATE TABLE ticket11_portable_identity_missing_source_order ("
+                    "chunk_id varchar PRIMARY KEY, document_id varchar NOT NULL, title varchar NOT NULL, "
+                    "product varchar NOT NULL, document_type varchar NOT NULL, version varchar NOT NULL, "
+                    "section varchar NOT NULL, page integer NOT NULL, source_path varchar NOT NULL, "
+                    "checksum varchar NOT NULL, extraction_method varchar NOT NULL, text text NOT NULL, "
+                    "chunk_index integer, embedding vector(1) NOT NULL)"
+                )
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO ticket11_portable_identity_missing_source_order "
+                    "(chunk_id, document_id, title, product, document_type, version, section, page, "
+                    "source_path, checksum, extraction_method, text, chunk_index, embedding) VALUES "
+                    "('legacy-no-order', 'legacy-document', 'Guide', 'PolicyCenter', 'Config', "
+                    "'unknown', 'Intro', 1, '/archive/GuidewireCloudDocs/PolicyCenter/Config/guide.md', "
+                    "'checksum', 'text', 'first', NULL, '[1]'), "
+                    "('legacy-with-order', 'legacy-document', 'Guide', 'PolicyCenter', 'Config', "
+                    "'unknown', 'Intro', 1, '/archive/GuidewireCloudDocs/PolicyCenter/Config/guide.md', "
+                    "'checksum', 'text', 'second', 1, '[1]')"
+                )
+            )
+
+        store = PgvectorStore(engine, dimensions=1, table_name=table_name)
+        with pytest.raises(RuntimeError, match="no chunk_index"):
+            await store.ensure_schema()
+
+        async with engine.connect() as connection:
+            migration_exists = await connection.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM knowledge_service_schema_migrations "
+                    "WHERE migration_key = :migration_key)"
+                ),
+                {"migration_key": migration_key},
+            )
+            legacy_chunks = (
+                await connection.scalars(
+                    text(
+                        "SELECT chunk_id FROM ticket11_portable_identity_missing_source_order "
+                        "ORDER BY chunk_id"
+                    )
+                )
+            ).all()
+
+        assert migration_exists is False
+        assert legacy_chunks == ["legacy-no-order", "legacy-with-order"]
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("DROP TABLE IF EXISTS ticket11_portable_identity_missing_source_order")
+            )
+            await connection.execute(
+                text(
+                    "DELETE FROM knowledge_service_schema_migrations "
+                    "WHERE migration_key = :migration_key"
+                ),
+                {"migration_key": migration_key},
+            )
+        await engine.dispose()
+
+
 def _record(chunk_id: str, document_id: str, text: str) -> VectorRecord:
     return VectorRecord(
         chunk_id=chunk_id,

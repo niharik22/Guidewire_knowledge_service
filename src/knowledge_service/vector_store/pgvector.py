@@ -237,6 +237,18 @@ class PgvectorStore:
             )
             for batch in _dictionary_batches(updates):
                 await conn.execute(statement, batch)
+        if skipped_without_chunk_index:
+            logger.error(
+                "portable_document_identity_migration_blocked",
+                table_name=self._table.name,
+                chunks_migrated=len(updates),
+                chunks_missing_source_order=skipped_without_chunk_index,
+            )
+            raise RuntimeError(
+                "Cannot migrate legacy vector identities because "
+                f"{skipped_without_chunk_index} chunk(s) have no chunk_index. "
+                "Backfill their source order or re-ingest the affected corpus before retrying."
+            )
         await conn.execute(
             text(f"INSERT INTO {_MIGRATIONS_TABLE} (migration_key) VALUES (:migration_key)"),
             {"migration_key": migration_key},
